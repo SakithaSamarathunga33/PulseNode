@@ -1,16 +1,16 @@
 "use client"
 
 import { useState, useRef, useEffect } from "react"
-import { AlertCircle, ArrowDownRight, ArrowUpRight, BarChart3, Cpu, HardDrive, MemoryStick, Network, Server, Trash2 } from "lucide-react"
+import { ArrowDownRight, ArrowUpRight, BarChart3, Cpu, HardDrive, MemoryStick, Network, Server, Trash2 } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 import { nodeApi } from "@/lib/api"
 import { clearBuildCache } from "@/lib/build-cache"
 import { EMPTY_HOST } from "@/components/containers/utils"
 import { getSocket } from "@/lib/socket"
 import type { HostInfo, SystemMetrics } from "@/lib/types"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Button } from "@/components/ui/button"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Banner } from "@/components/pn/Banner"
+import { HoldToConfirm } from "@/components/interior/hold-to-confirm"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { SummaryStrip } from "@/components/pn/SummaryStrip"
 import { ProgressBar } from "@/components/dashboard/ProgressBar"
@@ -186,13 +186,10 @@ export default function StatsPage() {
       />
       <PageBody>
         {hostState === "error" && (
-          <Alert variant="destructive">
-            <AlertCircle />
-            <AlertTitle>Could not load host details</AlertTitle>
-            <AlertDescription>The host API did not respond, so values below may be zero or out of date.</AlertDescription>
-          </Alert>
+          <Banner tone="danger" title="Could not load host details">The host API did not respond, so values below may be zero or out of date.</Banner>
         )}
-        {hostState === "loading" ? <Skeleton className="h-[112px] rounded-xl" /> : <SummaryStrip
+        <SkeletonSwap ready={hostState !== "loading"} className="h-auto! overflow-visible!" lines={2} lineHeight={56} barHeight={40}>
+        <SummaryStrip
           aria-label="Current values"
           items={[
             { label: "CPU", icon: Cpu, value: host.cpu.usage, unit: "%", meta: <Trend data={cpuHist} unit=" pts" />, tone: tone(host.cpu.usage) },
@@ -200,7 +197,8 @@ export default function StatsPage() {
             { label: "Disk", icon: HardDrive, value: host.disk.pct, unit: "%", meta: <Trend data={diskHist} unit=" pts" extra={`${host.disk.free} ${host.disk.unit} free`} />, tone: tone(host.disk.pct) },
             { label: "Network", icon: Network, value: host.network.rx, unit: `${host.network.unit} in`, meta: <Trend data={netHist} unit={` ${host.network.unit}`} extra={`TX ${host.network.tx}`} /> },
           ]}
-        />}
+        />
+        </SkeletonSwap>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <ChartCard icon={Cpu} title="CPU usage" value={host.cpu.usage} unit="%" live legend={[{ label: "CPU %", color: C1 }]}>
@@ -304,14 +302,15 @@ export default function StatsPage() {
                 <KV k="Read rate" v={`${lastRead.toFixed(1)} MB/s`} />
                 <KV k="Write rate" v={`${lastWrite.toFixed(1)} MB/s`} />
               </dl>
-              <Button
-                variant="destructive" size="sm" className="w-full"
-                onClick={handleClearCache}
+              {/* Destructive, so press and hold to start it; the dialog then streams the output. */}
+              <HoldToConfirm
+                className="h-8! w-full"
+                confirmLabel="Clearing…"
+                onConfirm={() => void handleClearCache()}
                 disabled={cacheState === "running"}
               >
-                <Trash2 className="size-3.5" />
-                Clear build cache
-              </Button>
+                <span className="inline-flex items-center gap-2"><Trash2 aria-hidden className="size-3.5" />Hold to clear build cache</span>
+              </HoldToConfirm>
             </CardContent>
           </Card>
         </div>

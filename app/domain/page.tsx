@@ -3,7 +3,7 @@
 import { API_BASE } from "@/lib/api"
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
-  AlertCircle, AlertTriangle, Boxes, CircleCheck, CircleX, Copy, Globe, Info as InfoIcon, ListTree, Loader2, Plus,
+  AlertTriangle, Boxes, CircleCheck, CircleX, Copy, Globe, Info as InfoIcon, ListTree, Loader2, Plus,
   RefreshCw, Search, Shield, Star, Trash2, type LucideIcon,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -17,13 +17,12 @@ import {
 } from "@/components/domain/DomainParts"
 import { ProxyCard } from "@/components/domain/ProxyCard"
 import { WildcardInline } from "@/components/domain/wildcard"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
+import { Banner } from "@/components/pn/Banner"
+import { Tip } from "@/components/pn/Tip"
 import { cn, copyText } from "@/lib/utils"
 import { Truncate } from "@/components/pn/Truncate"
 
@@ -49,11 +48,20 @@ type CheckResult = {
 }
 
 function IconTip({ label, children }: { label: string; children: React.ReactElement }) {
+  return <Tip content={label}>{children}</Tip>
+}
+
+/** Placeholder rows while a panel loads (interior `skeleton-swap`, which waits 120ms before showing). */
+function LoadingRows({ label, rows, height }: { label: string; rows: number; height: number }) {
   return (
-    <Tooltip>
-      <TooltipTrigger render={children} />
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+    <SkeletonSwap
+      ready={false}
+      label={label}
+      reserve={rows * (height + 8) + 24}
+      skeleton={<div className="space-y-2 p-4">{Array.from({ length: rows }, (_, i) => <div key={i} className="rounded-lg bg-muted" style={{ height }} />)}</div>}
+    >
+      {null}
+    </SkeletonSwap>
   )
 }
 
@@ -273,17 +281,16 @@ export default function DomainPage() {
       />
       <PageBody>
         {loadError && (
-          <Alert variant="destructive">
-            <AlertCircle />
-            <AlertTitle>Could not load your domains</AlertTitle>
-            <AlertDescription className="flex flex-wrap items-center gap-3">
-              The request to the PulseNode API failed.
-              <Button variant="outline" size="sm" onClick={reload}><RefreshCw className="size-3.5" />Retry</Button>
-            </AlertDescription>
-          </Alert>
+          <Banner
+            tone="danger"
+            title="Could not load your domains"
+            action={<Button variant="outline" size="sm" onClick={reload}><RefreshCw className="size-3.5" />Retry</Button>}
+          >
+            The request to the PulseNode API failed.
+          </Banner>
         )}
         {message && (
-          <Alert variant="destructive"><AlertCircle /><AlertDescription>{message}</AlertDescription></Alert>
+          <Banner tone="danger">{message}</Banner>
         )}
 
         <SummaryStrip
@@ -330,7 +337,7 @@ export default function DomainPage() {
               }
             >
               {loading ? (
-                <div className="space-y-2 p-4"><Skeleton className="h-12 w-full" /><Skeleton className="h-12 w-full" /></div>
+                <LoadingRows label="Saved domains" rows={2} height={48} />
               ) : domains.length === 0 ? (
                 <EmptyState icon={Globe} title="No saved domains yet" description="Add one above to verify its DNS." className="m-4 py-8" />
               ) : (
@@ -390,7 +397,7 @@ export default function DomainPage() {
               }
             >
               {loading ? (
-                <div className="space-y-2 p-4"><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /></div>
+                <LoadingRows label="In-use domains" rows={2} height={40} />
               ) : inUse.length === 0 ? (
                 <EmptyState icon={Boxes} title="No domains in use" description="No domains discovered from containers, projects, or Caddy." className="m-4 py-8" />
               ) : (
@@ -477,60 +484,27 @@ export default function DomainPage() {
             {/* DNS records */}
             <Panel id="dm-rec" icon={ListTree} title="DNS records" subtitle="Point these records to this VPS IP at your DNS provider.">
               {loading ? (
-                <div className="p-4"><Skeleton className="h-10 w-full" /></div>
+                <LoadingRows label="DNS records" rows={1} height={40} />
               ) : aliases.length === 0 ? (
                 <EmptyState icon={ListTree} title="No records yet" description="Save a domain to see the records to create for it." className="m-4 py-8" />
               ) : (
-                <>
-                  <ul className="divide-y md:hidden" aria-label="DNS records">
-                    {aliases.map(alias => (
-                      <li key={alias} className="flex items-center gap-3 px-4 py-3">
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <p className="font-mono text-xs break-all">{alias}</p>
-                          <p className="font-mono text-xs text-muted-foreground tabular-nums">A · {expectedIp || "Unknown"} · TTL Auto</p>
-                        </div>
-                        <IconTip label="Copy IP">
-                          <Button variant="ghost" size="icon-sm" onClick={() => copy(expectedIp, "IP copied")} disabled={!expectedIp} aria-label={`Copy IP for ${alias}`}><Copy /></Button>
-                        </IconTip>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="hidden overflow-x-auto md:block">
-                    <Table>
-                      <TableHeader>
-                        <TableRow className="hover:bg-transparent">
-                          <TableHead className="pl-4">Type</TableHead>
-                          <TableHead>Name</TableHead>
-                          <TableHead>Value</TableHead>
-                          <TableHead className="pr-4">TTL</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {aliases.map(alias => (
-                          <TableRow key={alias}>
-                            <TableCell className="pl-4"><span className="font-mono text-xs font-semibold">A</span></TableCell>
-                            <TableCell className="max-w-[20rem]">
-                              <Tooltip>
-                                <TooltipTrigger
-                                  render={<button type="button" onClick={() => copy(alias, "Record name copied")} aria-label={`Copy record name ${alias}`} className="inline-flex max-w-full items-center gap-1.5 rounded-sm font-mono text-xs hover:text-primary focus-visible:outline-2" />}
-                                >
-                                  <span className="truncate">{alias}</span><Copy className="size-3 shrink-0" />
-                                </TooltipTrigger>
-                                <TooltipContent className="max-w-sm break-all font-mono">{alias}</TooltipContent>
-                              </Tooltip>
-                            </TableCell>
-                            <TableCell>
-                              <button type="button" onClick={() => copy(expectedIp, "IP copied")} disabled={!expectedIp} aria-label={`Copy IP ${expectedIp}`} className="inline-flex items-center gap-1.5 rounded-sm font-mono text-xs tabular-nums hover:text-primary focus-visible:outline-2 disabled:opacity-60">
-                                {expectedIp || "Unknown"}<Copy className="size-3" />
-                              </button>
-                            </TableCell>
-                            <TableCell className="pr-4 text-xs text-muted-foreground">Auto</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                </>
+                <ul className="divide-y" aria-label="DNS records">
+                  {aliases.map(alias => (
+                    <li key={alias} className="flex items-center gap-3 px-4 py-3">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <Tip content="Copy record name">
+                          <button type="button" onClick={() => copy(alias, "Record name copied")} aria-label={`Copy record name ${alias}`} className="inline-flex max-w-full items-center gap-1.5 rounded-sm text-left font-mono text-xs break-all hover:text-primary focus-visible:outline-2">
+                            {alias}<Copy className="size-3 shrink-0" aria-hidden />
+                          </button>
+                        </Tip>
+                        <p className="font-mono text-xs text-muted-foreground tabular-nums">A · {expectedIp || "Unknown"} · TTL Auto</p>
+                      </div>
+                      <IconTip label="Copy IP">
+                        <Button variant="ghost" size="icon-sm" onClick={() => copy(expectedIp, "IP copied")} disabled={!expectedIp} aria-label={`Copy IP for ${alias}`}><Copy /></Button>
+                      </IconTip>
+                    </li>
+                  ))}
+                </ul>
               )}
               <p className="flex items-start gap-2 border-t px-4 py-3 text-xs text-muted-foreground">
                 <InfoIcon className="mt-px size-3.5 shrink-0" />

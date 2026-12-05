@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react"
 import { Loader2, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Modal } from "@/components/interior/modal"
 import { cn } from "@/lib/utils"
 
 /** Streamed output of `docker builder prune` (state machine lives in the stats page). */
@@ -20,12 +20,14 @@ export function ClearCacheDialog({ open, lines, state, onClose }: {
   }, [lines])
 
   return (
-    <Dialog open={open} onOpenChange={o => { if (!o) onClose() }}>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Trash2 className="size-4 text-danger" /> Clear Docker build cache</DialogTitle>
-          <DialogDescription>Runs <code className="font-mono text-xs">docker builder prune -f</code> on the host.</DialogDescription>
-        </DialogHeader>
+    <Modal
+      open={open}
+      onClose={onClose}
+      maxWidth={672}
+      title={<span className="flex items-center gap-2"><Trash2 aria-hidden className="size-4 text-danger" /> Clear Docker build cache</span>}
+      description={<>Runs <code className="font-mono text-xs">docker builder prune -f</code> on the host.</>}
+      footer={<Button variant="outline" onClick={onClose}>{state === "running" ? "Cancel" : "Close"}</Button>}
+    >
         <div
           ref={bodyRef}
           role="log"
@@ -45,10 +47,6 @@ export function ClearCacheDialog({ open, lines, state, onClose }: {
           ))}
           {state === "running" && <Loader2 className="mt-1 size-3.5 animate-spin text-muted-foreground" aria-label="Running" />}
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>{state === "running" ? "Cancel" : "Close"}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </Modal>
   )
 }

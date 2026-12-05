@@ -29,6 +29,7 @@ const STATE_STYLE: Record<State, { label: string; cls: string; pulse: boolean }>
 /**
  * Terminal log with the toolbar from the design: state, search, pause/resume and a footer with
  * the line count and transport. Pausing freezes what is shown; new lines keep arriving underneath.
+ * Scrolled up while lines stream in, TerminalWindow's `new-items-pill` counts them and jumps back to the end.
  */
 export function LogPane({ title, lines, state, transport, emptyText = "Waiting for logs…", className }: {
   title: string
@@ -81,7 +82,8 @@ export function LogPane({ title, lines, state, transport, emptyText = "Waiting f
           {paused ? "Resume" : "Pause"}
         </button>
       </div>
-      <TerminalWindow className="min-h-64 flex-1" title={title}>
+      {/* itemCount: count arrivals the user can see; while paused the frozen slice doesn't grow. */}
+      <TerminalWindow className="min-h-64 flex-1" title={title} itemCount={frozen ?? lines.length}>
         {shown.length === 0 ? (
           <p className="text-[var(--t-muted)]">{query.trim() ? "No lines match the search." : emptyText}</p>
         ) : (

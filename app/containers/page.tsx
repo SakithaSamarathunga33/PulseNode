@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useRef, useEffect, useCallback, useMemo } from "react"
-import { AlertCircle, Box, LayoutDashboard, Play, RefreshCw, RotateCcw, Search, Square, Trash2 } from "lucide-react"
+import { Box, FileText, LayoutDashboard, Play, RefreshCw, RotateCcw, Search, Square, Terminal, Trash2 } from "lucide-react"
 import { AnimatedSpan, TerminalWindow } from "@/components/magicui/terminal"
 import { nodeApi } from "@/lib/api"
 import { clearBuildCache } from "@/lib/build-cache"
@@ -18,14 +18,13 @@ import { Fleet } from "@/components/containers/Fleet"
 import { EMPTY_HOST } from "@/components/containers/utils"
 import { ContainerCards, ContainerTable, type Sort, type SortKey } from "@/components/containers/ContainerTable"
 import { LogsPanel, TerminalPanel } from "@/components/containers/ContainerPanels"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Banner } from "@/components/pn/Banner"
+import { Modal } from "@/components/interior/modal"
+import { Drawer } from "@/components/interior/drawer"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { Sheet, SheetContent } from "@/components/ui/sheet"
-import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
-import { Panel } from "@/components/pn/Panel"
 
 function pushCapped<T>(arr: T[], val: T, max = 20): T[] {
   return arr.length >= max ? [...arr.slice(-(max - 1)), val] : [...arr, val]
@@ -55,6 +54,8 @@ export default function ContainersPage() {
   const [netRx, setNetRx]           = useState(0)
   const [netTx, setNetTx]           = useState(0)
   const [panel, setPanel]           = useState<{ type: "logs" | "terminal"; container: Container } | null>(null)
+  // Kept apart from `panel` so the drawer keeps its title while it slides out; the body unmounts at once (stops polling).
+  const [panelOpen, setPanelOpen]   = useState(false)
   const [actionBusy, setActionBusy] = useState<Record<string, boolean>>({})
   const [confirm, setConfirm]       = useState<Confirm>(null)
   const [cacheOpen,  setCacheOpen]  = useState(false)
@@ -227,8 +228,8 @@ export default function ContainersPage() {
   const onToggleAll = (v: boolean) => setSel(v ? Object.fromEntries(rows.map(r => [r.id, true])) : {})
 
   const handlers = {
-    onLogs: (c: Container) => setPanel({ type: "logs", container: c }),
-    onTerm: (c: Container) => setPanel({ type: "terminal", container: c }),
+    onLogs: (c: Container) => { setPanel({ type: "logs", container: c }); setPanelOpen(true) },
+    onTerm: (c: Container) => { setPanel({ type: "terminal", container: c }); setPanelOpen(true) },
     onRestart: handleRestart,
     onStart: handleStart,
     onStop: (c: Container) => setConfirm({ kind: "stop", items: [c] }),
@@ -275,20 +276,20 @@ export default function ContainersPage() {
 
       <PageBody>
         {loadError && (
-          <Alert variant="destructive">
-            <AlertCircle />
-            <AlertTitle>Could not load containers</AlertTitle>
-            <AlertDescription>The Docker API did not respond. Retry with Refresh.</AlertDescription>
-          </Alert>
+          <Banner tone="danger" title="Could not load containers">The Docker API did not respond. Retry with Refresh.</Banner>
         )}
 
-        {!hostLoaded ? <Skeleton className="h-[190px] rounded-xl" /> : <HostHealth
-          host={host}
-          cpuHist={cpuHist} ramHist={ramHist} diskHist={diskHist}
-          netInHist={netHist} netRx={netRx} netTx={netTx}
-        />}
+        <SkeletonSwap ready={hostLoaded} className="h-auto! overflow-visible!" lines={4} lineHeight={48} barHeight={32}>
+          <HostHealth
+            host={host}
+            cpuHist={cpuHist} ramHist={ramHist} diskHist={diskHist}
+            netInHist={netHist} netRx={netRx} netTx={netTx}
+          />
+        </SkeletonSwap>
 
-        {loaded ? <Fleet containers={containers} /> : <Skeleton className="h-44 rounded-xl" />}
+        <SkeletonSwap ready={loaded} className="h-auto! overflow-visible!" lines={4} lineHeight={44} barHeight={28}>
+          {loaded && <Fleet containers={containers} />}
+        </SkeletonSwap>
 
         <section aria-labelledby="ct-title" className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -351,11 +352,8 @@ export default function ContainersPage() {
             </div>
           )}
 
-          {!loaded ? (
-            <Panel className="space-y-3 rounded-xl p-4">
-              {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-9 w-full" />)}
-            </Panel>
-          ) : rows.length === 0 ? (
+          <SkeletonSwap ready={loaded} className="h-auto! overflow-visible!" lines={6} lineHeight={44} barHeight={28} label="Containers">
+          {!loaded ? null : rows.length === 0 ? (
             <EmptyState
               icon={Box}
               title={containers.length === 0 ? "No containers" : "No containers found"}
@@ -368,17 +366,18 @@ export default function ContainersPage() {
             />
           ) : (
             <>
-              <Panel className="hidden overflow-hidden rounded-xl min-[900px]:block">
+              <div className="hidden min-[900px]:block">
                 <ContainerTable
                   rows={rows} selected={sel} onToggle={onToggle} onToggleAll={onToggleAll}
                   sort={sort} onSort={onSort} busy={actionBusy} handlers={handlers}
                 />
-              </Panel>
+              </div>
               <div className="min-[900px]:hidden">
                 <ContainerCards rows={rows} busy={actionBusy} handlers={handlers} />
               </div>
             </>
           )}
+          </SkeletonSwap>
         </section>
       </PageBody>
 
@@ -402,16 +401,18 @@ export default function ContainersPage() {
       />
 
       {/* Clear build cache (streamed output) */}
-      <Dialog open={cacheOpen} onOpenChange={open => { if (!open) handleCacheDialogClose() }}>
-        <DialogContent className="sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Trash2 className="size-4 text-danger" /> Clear Docker build cache
-            </DialogTitle>
-            <DialogDescription>
-              {cacheState === "running" ? "Running docker builder prune…" : cacheState === "error" ? "The command reported an error." : "Finished."}
-            </DialogDescription>
-          </DialogHeader>
+      <Modal
+        open={cacheOpen}
+        onClose={handleCacheDialogClose}
+        maxWidth={672}
+        title={<span className="flex items-center gap-2"><Trash2 className="size-4 text-danger" /> Clear Docker build cache</span>}
+        description={cacheState === "running" ? "Running docker builder prune…" : cacheState === "error" ? "The command reported an error." : "Finished."}
+        footer={
+          <Button variant="outline" onClick={handleCacheDialogClose}>
+            {cacheState === "running" ? "Cancel" : "Close"}
+          </Button>
+        }
+      >
           <TerminalWindow title="docker builder prune -f" bodyClassName="h-64">
             {cacheLines.map((line, i) => (
               <AnimatedSpan
@@ -430,24 +431,28 @@ export default function ContainersPage() {
               </AnimatedSpan>
             )}
           </TerminalWindow>
-          <DialogFooter>
-            <Button variant="outline" onClick={handleCacheDialogClose}>
-              {cacheState === "running" ? "Cancel" : "Close"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      </Modal>
 
       {/* Logs / terminal drawer */}
-      <Sheet open={!!panel} onOpenChange={open => { if (!open) setPanel(null) }}>
-        <SheetContent
-          side="right"
-          className="data-[side=right]:w-full data-[side=right]:sm:max-w-[720px] gap-0"
-        >
-          {panel?.type === "logs" && <LogsPanel container={panel.container} />}
-          {panel?.type === "terminal" && <TerminalPanel container={panel.container} />}
-        </SheetContent>
-      </Sheet>
+      <Drawer
+        open={panelOpen && !!panel}
+        onOpenChange={open => { if (!open) setPanelOpen(false) }}
+        width={720}
+        bodyClassName="flex flex-col p-0"
+        closeLabel={panel?.type === "terminal" ? "Close shell" : "Close logs"}
+        title={panel && (
+          <span className="flex min-w-0 items-center gap-2 font-mono">
+            {panel.type === "logs"
+              ? <FileText aria-hidden className="size-4 shrink-0 text-[var(--hue,var(--primary))]" />
+              : <Terminal aria-hidden className="size-4 shrink-0 text-[var(--hue,var(--primary))]" />}
+            <span className="truncate">{panel.container.name}</span>
+            {panel.type === "terminal" && <span className="shrink-0 font-sans font-normal text-muted-foreground">· /bin/sh</span>}
+          </span>
+        )}
+      >
+        {panelOpen && panel?.type === "logs" && <LogsPanel container={panel.container} />}
+        {panelOpen && panel?.type === "terminal" && <TerminalPanel container={panel.container} />}
+      </Drawer>
     </>
   )
 }

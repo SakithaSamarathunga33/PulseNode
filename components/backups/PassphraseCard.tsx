@@ -6,8 +6,8 @@ import { toast } from "sonner"
 import { Pill } from "@/components/dashboard/Pill"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
-import { Field } from "./DestinationDialog"
+import { PasswordStrength } from "@/components/interior/password-strength"
+import { Field } from "@/components/pn/Field"
 import { api, errMsg } from "./shared"
 
 const DOCS = "https://github.com/SakithaSamarathunga33/PulseNode/blob/main/docs/backups.md"
@@ -47,21 +47,22 @@ export function PassphraseCard({ set, onSaved }: { set: boolean; onSaved: () => 
       </CardHeader>
       <CardContent className="space-y-4">
         <form
-          className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-start"
           onSubmit={e => { e.preventDefault(); if (valid && !saving) void save() }}
         >
-          <Field id="bp-pass" label={set ? "New passphrase" : "Passphrase"} hint={tooShort ? undefined : `At least ${MIN} characters.`}>
-            <Input id="bp-pass" type="password" value={pass} onChange={e => setPass(e.target.value)} autoComplete="new-password" aria-invalid={tooShort} />
-          </Field>
-          <Field id="bp-again" label="Repeat passphrase">
-            <Input id="bp-again" type="password" value={again} onChange={e => setAgain(e.target.value)} autoComplete="new-password" aria-invalid={mismatch} />
-          </Field>
-          <Button type="submit" disabled={!valid || saving}>
+          <Field
+            id="bp-pass" type="password" label={set ? "New passphrase" : "Passphrase"} value={pass} onChange={setPass} autoComplete="new-password"
+            error={tooShort ? `Use at least ${MIN} characters.` : null} hint={`At least ${MIN} characters.`}
+          />
+          <Field
+            id="bp-again" type="password" label="Repeat passphrase" value={again} onChange={setAgain} autoComplete="new-password"
+            error={mismatch ? "The two passphrases do not match." : null}
+          />
+          <Button type="submit" className="sm:mt-6" disabled={!valid || saving}>
             {saving && <Loader2 className="size-4 animate-spin" />} {set ? "Change passphrase" : "Set passphrase"}
           </Button>
         </form>
-        {tooShort && <p role="alert" className="text-xs font-medium text-danger">Use at least {MIN} characters.</p>}
-        {mismatch && <p role="alert" className="text-xs font-medium text-danger">The two passphrases do not match.</p>}
+        <PasswordStrength value={pass} />
         {err && <p role="alert" className="text-sm font-medium text-danger">{err}</p>}
         {set && (
           <p className="text-xs text-muted-foreground">

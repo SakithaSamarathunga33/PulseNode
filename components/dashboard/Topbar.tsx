@@ -11,10 +11,8 @@ import { Separator } from "@/components/ui/separator"
 import {
   Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel,
-  DropdownMenuSeparator, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { Menu } from "@/components/pn/Menu"
+import { Tip } from "@/components/pn/Tip"
 import { ThemeSwitcher } from "@/components/ThemeSwitcher"
 import { useCommandMenu } from "@/components/CommandMenu"
 import { routeInfo } from "@/lib/nav"
@@ -91,50 +89,40 @@ export function Topbar() {
         </BreadcrumbList>
       </Breadcrumb>
 
-      <button
-        type="button"
-        onClick={openSearch}
-        className="mx-auto flex h-9 w-full min-w-0 max-w-sm items-center gap-2 rounded-lg border bg-card px-3 text-sm text-muted-foreground shadow-card transition-colors hover:border-[var(--border-2)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label="Search pages and actions"
-      >
-        <Search className="size-4 shrink-0" />
-        <span className="truncate">Search pages, containers, projects…</span>
-        <kbd className="ml-auto hidden rounded-md border bg-muted px-1.5 py-px font-mono text-2xs text-muted-foreground sm:block">Ctrl K</kbd>
-      </button>
-
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        <Tip content="Search (Ctrl K)">
+          <Button variant="ghost" size="icon" aria-label="Search pages and actions" aria-keyshortcuts="Control+K Meta+K" onClick={() => openSearch()}>
+            <Search className="size-4" />
+          </Button>
+        </Tip>
         <ThemeSwitcher />
-        <Button variant="ghost" size="icon" aria-label="Refresh page" title="Refresh" onClick={() => window.location.reload()}>
-          <RefreshCw className="size-4" />
-        </Button>
-        <Button variant="ghost" size="icon" aria-label="Alerts" title="Alerts" nativeButton={false} render={<Link href="/alerts" />}>
-          <Bell className="size-4" />
-        </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={<Button variant="ghost" size="icon" className="ml-1 rounded-full" aria-label="Account menu" />}
-          >
-            <span className="grid size-7 place-items-center rounded-full border bg-[linear-gradient(140deg,var(--muted),var(--card))] text-2xs font-semibold text-foreground shadow-card">
-              {username.trim().slice(0, 2).toUpperCase() || "?"}
-            </span>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48">
-            {username && (
-              <DropdownMenuGroup>
-                <DropdownMenuLabel className="truncate">{username}</DropdownMenuLabel>
-              </DropdownMenuGroup>
-            )}
-            {username && <DropdownMenuSeparator />}
-            <DropdownMenuItem render={<Link href="/settings" />}>
-              <Settings className="size-4" /> Settings
-            </DropdownMenuItem>
-            {authEnabled && (
-              <DropdownMenuItem onClick={logout}>
-                <LogOut className="size-4" /> Sign out
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <Tip content="Refresh">
+          <Button variant="ghost" size="icon" aria-label="Refresh page" onClick={() => window.location.reload()}>
+            <RefreshCw className="size-4" />
+          </Button>
+        </Tip>
+        <Tip content="Alerts">
+          <Button variant="ghost" size="icon" aria-label="Alerts" nativeButton={false} render={<Link href="/alerts" />}>
+            <Bell className="size-4" />
+          </Button>
+        </Tip>
+        <Menu
+          label="Account menu"
+          className="w-48"
+          trigger={
+            <Button variant="ghost" size="icon" className="ml-1 rounded-full" aria-label="Account menu">
+              <span className="grid size-7 place-items-center rounded-full border bg-[linear-gradient(140deg,var(--muted),var(--card))] text-2xs font-semibold text-foreground shadow-card">
+                {username.trim().slice(0, 2).toUpperCase() || "?"}
+              </span>
+            </Button>
+          }
+          items={[
+            username && { heading: username },
+            username && { separator: true },
+            { label: "Settings", icon: Settings, href: "/settings" },
+            authEnabled && { label: "Sign out", icon: LogOut, onSelect: logout },
+          ]}
+        />
       </div>
     </header>
   )

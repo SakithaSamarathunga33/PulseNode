@@ -1,27 +1,31 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { CheckCircle2, CircleAlert, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
+import { Modal } from "@/components/interior/modal"
+import { Select } from "@/components/pn/Select"
+import { SpringSwitch } from "@/components/interior/spring-switch"
+import { Field } from "@/components/pn/Field"
 import { api, errMsg, type DestType, type Destination, type TestResult } from "./shared"
 
-export const selectCls =
-  "h-8 w-full rounded-lg border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-
-export function Field({ id, label, children, hint }: { id: string; label: string; children: React.ReactNode; hint?: string }) {
+/** A labelled switch row (the whole row toggles; the switch carries the accessible name). */
+export function SwitchRow({ label, hint, checked, onChange, ariaLabel }: {
+  label: React.ReactNode; hint?: React.ReactNode; checked: boolean; onChange: (v: boolean) => void; ariaLabel: string
+}) {
   return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-    </div>
+    <label className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm">
+      <span>{label}{hint && <span className="block text-xs text-muted-foreground">{hint}</span>}</span>
+      <SpringSwitch checked={checked} onCheckedChange={onChange} label={ariaLabel} />
+    </label>
   )
 }
+
+const TYPES = [
+  { value: "local", label: "Local folder" },
+  { value: "s3", label: "S3-compatible (S3, R2, B2, MinIO…)" },
+]
 
 type Form = {
   name: string; type: DestType; enabled: boolean
@@ -54,6 +58,7 @@ export function DestinationDialog({ value, onClose, onSaved }: {
   const [testing, setTesting] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [test, setTest] = useState<{ ok: boolean; text: string } | null>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (value) { setForm(value === "new" ? blank() : fromDest(value)); setErr(null); setTest(null) }
@@ -101,98 +106,84 @@ export function DestinationDialog({ value, onClose, onSaved }: {
   const valid = form.name.trim() !== "" && (s3 ? form.endpoint.trim() !== "" && form.bucket.trim() !== "" : form.dir.trim() !== "")
 
   return (
-    <Dialog open={!!value} onOpenChange={o => { if (!o) onClose() }}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{editing ? "Edit destination" : "Add backup destination"}</DialogTitle>
-          <DialogDescription>
-            Where finished backups are stored. A local folder lives on this server, so it does not protect you if the server is lost. Add an S3-compatible bucket for off-site copies.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field id="d-name" label="Name">
-              <Input id="d-name" value={form.name} onChange={e => set("name", e.target.value)} placeholder="Off-site bucket" autoFocus />
-            </Field>
-            <Field id="d-type" label="Type">
-              <select id="d-type" className={selectCls} value={form.type} onChange={e => { set("type", e.target.value as DestType); setTest(null) }}>
-                <option value="local">Local folder</option>
-                <option value="s3">S3-compatible (S3, R2, B2, MinIO…)</option>
-              </select>
-            </Field>
-          </div>
-
-          {!s3 && (
-            <Field id="d-dir" label="Folder on the server" hint="Absolute path inside the PulseNode data volume, for example /var/lib/pulsenode/backups.">
-              <Input id="d-dir" value={form.dir} onChange={e => set("dir", e.target.value)} placeholder="/var/lib/pulsenode/backups" className="font-mono" />
-            </Field>
-          )}
-
-          {s3 && (
-            <>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field id="d-endpoint" label="Endpoint" hint="Host only, for example s3.eu-central-1.amazonaws.com">
-                  <Input id="d-endpoint" value={form.endpoint} onChange={e => set("endpoint", e.target.value)} placeholder="s3.amazonaws.com" className="font-mono" />
-                </Field>
-                <Field id="d-region" label="Region (optional)">
-                  <Input id="d-region" value={form.region} onChange={e => set("region", e.target.value)} placeholder="eu-central-1" className="font-mono" />
-                </Field>
-                <Field id="d-bucket" label="Bucket">
-                  <Input id="d-bucket" value={form.bucket} onChange={e => set("bucket", e.target.value)} className="font-mono" />
-                </Field>
-                <Field id="d-prefix" label="Folder prefix (optional)">
-                  <Input id="d-prefix" value={form.prefix} onChange={e => set("prefix", e.target.value)} placeholder="pulsenode/" className="font-mono" />
-                </Field>
-                <Field id="d-ak" label="Access key" hint={editing?.accessKeyHint ? `Saved: ${editing.accessKeyHint}. Leave blank to keep it.` : undefined}>
-                  <Input id="d-ak" value={form.accessKey} onChange={e => set("accessKey", e.target.value)} autoComplete="off" spellCheck={false} className="font-mono" />
-                </Field>
-                <Field id="d-sk" label="Secret key" hint={editing?.secretSet ? "Leave blank to keep the saved secret." : undefined}>
-                  <Input
-                    id="d-sk" type="password" value={form.secretKey} onChange={e => set("secretKey", e.target.value)}
-                    autoComplete="new-password" placeholder={editing?.secretSet ? "•••••••• (saved)" : ""} className="font-mono"
-                  />
-                </Field>
-              </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <label className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm">
-                  Use HTTPS
-                  <Switch checked={form.useSSL} onCheckedChange={v => set("useSSL", v)} aria-label="Use HTTPS" />
-                </label>
-                <label className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm">
-                  Path-style addressing
-                  <Switch checked={form.pathStyle} onCheckedChange={v => set("pathStyle", v)} aria-label="Path-style addressing" />
-                </label>
-              </div>
-              {editing && (
-                <p className="text-xs text-muted-foreground">
-                  If you change the endpoint or bucket you must enter the secret key again, so a saved secret is never sent to a new place.
-                </p>
-              )}
-            </>
-          )}
-
-          <label className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm">
-            Enabled
-            <Switch checked={form.enabled} onCheckedChange={v => set("enabled", v)} aria-label="Destination enabled" />
-          </label>
-
-          {test && (
-            <div role="status" className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${test.ok ? "text-success" : "text-danger"}`}>
-              {test.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <CircleAlert className="mt-0.5 size-4 shrink-0" />}
-              <span className="min-w-0 break-words">{test.text}</span>
-            </div>
-          )}
-          {err && <p role="alert" className="text-sm font-medium text-danger">{err}</p>}
-        </div>
-        <DialogFooter>
+    <Modal
+      open={!!value}
+      onClose={onClose}
+      initialFocusRef={nameRef}
+      maxWidth={512}
+      maxHeight="90svh"
+      title={editing ? "Edit destination" : "Add backup destination"}
+      description="Where finished backups are stored. A local folder lives on this server, so it does not protect you if the server is lost. Add an S3-compatible bucket for off-site copies."
+      footer={
+        <>
           <Button variant="outline" onClick={runTest} disabled={testing || saving || !valid}>
             {testing && <Loader2 className="size-4 animate-spin" />} Test connection
           </Button>
           <Button onClick={save} disabled={saving || !valid}>
             {saving && <Loader2 className="size-4 animate-spin" />} {editing ? "Save changes" : "Add destination"}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field id="d-name" inputRef={nameRef} label="Name" value={form.name} onChange={v => set("name", v)} hint="For example: Off-site bucket" required />
+          <div className="space-y-1.5 pt-1">
+            <span aria-hidden className="block text-xs text-muted-foreground">Type</span>
+            <Select
+              label="Type"
+              value={form.type}
+              onChange={v => { set("type", v as DestType); setTest(null) }}
+              items={TYPES}
+            />
+          </div>
+        </div>
+
+        {!s3 && (
+          <Field
+            id="d-dir" label="Folder on the server" value={form.dir} onChange={v => set("dir", v)} required
+            hint="Absolute path in the data volume, e.g. /var/lib/pulsenode/backups"
+          />
+        )}
+
+        {s3 && (
+          <>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field id="d-endpoint" label="Endpoint" value={form.endpoint} onChange={v => set("endpoint", v)} required hint="Host only, e.g. s3.eu-central-1.amazonaws.com" />
+              <Field id="d-region" label="Region (optional)" value={form.region} onChange={v => set("region", v)} hint="e.g. eu-central-1" />
+              <Field id="d-bucket" label="Bucket" value={form.bucket} onChange={v => set("bucket", v)} required />
+              <Field id="d-prefix" label="Folder prefix (optional)" value={form.prefix} onChange={v => set("prefix", v)} hint="e.g. pulsenode/" />
+              <Field
+                id="d-ak" label="Access key" value={form.accessKey} onChange={v => set("accessKey", v)} autoComplete="off"
+                hint={editing?.accessKeyHint ? `Saved: ${editing.accessKeyHint}. Leave blank to keep it.` : undefined}
+              />
+              <Field
+                id="d-sk" label="Secret key" type="password" value={form.secretKey} onChange={v => set("secretKey", v)} autoComplete="new-password"
+                hint={editing?.secretSet ? "Saved. Leave blank to keep the saved secret." : undefined}
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <SwitchRow label="Use HTTPS" checked={form.useSSL} onChange={v => set("useSSL", v)} ariaLabel="Use HTTPS" />
+              <SwitchRow label="Path-style addressing" checked={form.pathStyle} onChange={v => set("pathStyle", v)} ariaLabel="Path-style addressing" />
+            </div>
+            {editing && (
+              <p className="text-xs text-muted-foreground">
+                If you change the endpoint or bucket you must enter the secret key again, so a saved secret is never sent to a new place.
+              </p>
+            )}
+          </>
+        )}
+
+        <SwitchRow label="Enabled" checked={form.enabled} onChange={v => set("enabled", v)} ariaLabel="Destination enabled" />
+
+        {test && (
+          <div role="status" className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${test.ok ? "text-success" : "text-danger"}`}>
+            {test.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <CircleAlert className="mt-0.5 size-4 shrink-0" />}
+            <span className="min-w-0 break-words">{test.text}</span>
+          </div>
+        )}
+        {err && <p role="alert" className="text-sm font-medium text-danger">{err}</p>}
+      </div>
+    </Modal>
   )
 }

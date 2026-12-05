@@ -9,11 +9,13 @@ import { toast } from "sonner"
 import { PageHeader, PageBody } from "@/components/pn/PageHeader"
 import { ConfirmDialog } from "@/components/pn/ConfirmDialog"
 import { Pill } from "@/components/dashboard/Pill"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { API_BASE, nodeApi } from "@/lib/api"
-import { Label } from "@/components/ui/label"
+import { Banner } from "@/components/pn/Banner"
+import { Field } from "@/components/pn/Field"
+import { ProgressBar } from "@/components/interior/progress-bar"
+import { TaskSteps } from "@/components/interior/task-steps"
+import { PasswordStrength, defaultPasswordRules, type PasswordRule } from "@/components/interior/password-strength"
 import { Truncate } from "@/components/pn/Truncate"
 import { Panel } from "@/components/pn/Panel"
 
@@ -79,13 +81,26 @@ function LogWell({ lines, label, className, endRef }: { lines: string[]; label: 
   )
 }
 
-function Field({ id, label, ...props }: { id: string; label: string } & React.ComponentProps<typeof Input>) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Input id={id} {...props} />
-    </div>
-  )
+const MIN_PASSWORD = 8
+/** The server's rule (8+ characters) first; the rest only grade strength. */
+const PASSWORD_RULES: PasswordRule[] = [
+  { id: "length", label: `${MIN_PASSWORD} characters or more`, test: v => v.length >= MIN_PASSWORD },
+  ...defaultPasswordRules.filter(r => r.id !== "length"),
+]
+const minLength = (v: string) => (v.length < MIN_PASSWORD ? `At least ${MIN_PASSWORD} characters` : null)
+
+/** Updater phases in order, shown as steps while an update runs (the backend reports `phase`). */
+const UPDATE_STEPS = [
+  { id: "preflight", label: "Check the release" },
+  { id: "snapshot", label: "Snapshot the database" },
+  { id: "pulling", label: "Pull the new version" },
+  { id: "building", label: "Build images" },
+  { id: "switching", label: "Swap containers and verify" },
+]
+const stepIndex = (phase?: UpdatePhase) => {
+  if (phase === "done") return UPDATE_STEPS.length
+  const i = UPDATE_STEPS.findIndex(s => s.id === phase)
+  return i < 0 ? 0 : i
 }
 
 export default function SettingsPage() {
@@ -274,6 +289,7 @@ export default function SettingsPage() {
   async function handleEnableLogin(e: React.FormEvent) {
     e.preventDefault()
     setSecError(""); setSecSuccess(""); setSecLoading(true)
+    if (newPassword.length < MIN_PASSWORD) { setSecError(`Password must be at least ${MIN_PASSWORD} characters`); setSecLoading(false); return }
     if (newPassword !== confirmPwd) { setSecError("Passwords do not match"); setSecLoading(false); return }
     try {
       const res = await fetch(`${GO_API}/api/auth/setup`, {
@@ -290,6 +306,7 @@ export default function SettingsPage() {
   async function handleChangePassword(e: React.FormEvent) {
     e.preventDefault()
     setSecError(""); setSecSuccess(""); setSecLoading(true)
+    if (chgPassword.length < MIN_PASSWORD) { setSecError(`Password must be at least ${MIN_PASSWORD} characters`); setSecLoading(false); return }
     if (chgPassword !== chgConfirm) { setSecError("Passwords do not match"); setSecLoading(false); return }
     try {
       const res = await fetch(`${GO_API}/api/auth/setup`, {
@@ -319,16 +336,17 @@ export default function SettingsPage() {
       <PageHeader icon={Settings} title="Settings" description="Version, updates and dashboard access." />
       <PageBody>
         {loadError && !updating && (
-          <Alert variant="destructive">
-            <AlertTriangle />
-            <AlertTitle>Could not reach the PulseNode API</AlertTitle>
-            <AlertDescription className="flex flex-wrap items-center gap-3">
-              Version and account details may be missing or out of date.
+          <Banner
+            tone="danger"
+            title="Could not reach the PulseNode API"
+            action={
               <Button variant="outline" size="sm" onClick={() => { setLoadError(false); fetchVersion(); fetchAuthStatus() }}>
                 <RefreshCw className="size-3.5" />Retry
               </Button>
-            </AlertDescription>
-          </Alert>
+            }
+          >
+            Version and account details may be missing or out of date.
+          </Banner>
         )}
 
         <div className="grid items-start gap-5 xl:grid-cols-2">
@@ -416,17 +434,22 @@ export default function SettingsPage() {
                       <span className="text-xs text-muted-foreground tabular-nums">Restart expected in ~{countdown}s</span>
                     )}
                   </div>
-                  <div
-                    role="progressbar" aria-label="Update progress" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}
-                    className="h-1.5 overflow-hidden rounded-full bg-muted"
-                  >
-                    <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${pct}%` }} />
-                  </div>
+                  {/* Cosmetic, from the countdown; indeterminate while the container restarts. */}
+                  <ProgressBar
+                    value={reconnecting ? null : Math.round(pct)}
+                    label="Update progress"
+                    pendingLabel="Restarting"
+                    completeLabel="Restart due"
+                  />
+                  {/* Only for a running update: a finished one's persisted phase would show a stale run. */}
+                  {status?.running && status.phase && status.phase !== "idle" && (
+                    <TaskSteps label="Update steps" steps={UPDATE_STEPS} current={stepIndex(status.phase)} failed={!!status.error} />
+                  )}
                   {status && (status.log?.length ?? 0) > 0 && (
                     <LogWell lines={status.log} label="Update log" className="h-[220px]" endRef={logEndRef} />
                   )}
                   {status?.error && (
-                    <Alert variant="destructive"><AlertTriangle /><AlertDescription>{status.error}</AlertDescription></Alert>
+                    <Banner tone="danger">{status.error}</Banner>
                   )}
                   {reconnecting ? (
                     <p className="text-sm text-muted-foreground">
@@ -443,21 +466,15 @@ export default function SettingsPage() {
             </Panel>
 
             {verifying && (
-              <Alert>
-                <Loader2 className="animate-spin" />
-                <AlertTitle>Verifying the new version…</AlertTitle>
-                <AlertDescription>
-                  PulseNode is checking that the update is healthy and will roll back by itself if it is not.
-                </AlertDescription>
-              </Alert>
+              <Banner tone="info" icon={Loader2} role="status" title="Verifying the new version…">
+                PulseNode is checking that the update is healthy and will roll back by itself if it is not.
+              </Banner>
             )}
 
             {restoring && (
-              <Alert>
-                <Loader2 className="animate-spin" />
-                <AlertTitle>Restoring the database snapshot…</AlertTitle>
-                <AlertDescription>PulseNode is restarting to apply it. This page reloads when it is back.</AlertDescription>
-              </Alert>
+              <Banner tone="info" icon={Loader2} role="status" title="Restoring the database snapshot…">
+                PulseNode is restarting to apply it. This page reloads when it is back.
+              </Banner>
             )}
 
             {!updating && status && (status.phase === "done" || status.phase === "rolled_back" || status.phase === "failed") && (
@@ -472,39 +489,32 @@ export default function SettingsPage() {
                 </div>
                 <div className="space-y-3 p-4">
                   {status.phase === "done" && (
-                    <Alert>
-                      <CheckCircle2 className="text-success" />
-                      <AlertTitle>
-                        Updated{status.fromVersion ? ` from v${status.fromVersion}` : ""}{status.toVersion ? ` to v${status.toVersion}` : ""}
-                      </AlertTitle>
-                      <AlertDescription>
-                        The new version passed its health check
-                        {status.imageTag ? <> and is pinned to <code className="font-mono">{status.imageTag}</code></> : null}.
-                      </AlertDescription>
-                    </Alert>
+                    <Banner
+                      tone="success"
+                      title={`Updated${status.fromVersion ? ` from v${status.fromVersion}` : ""}${status.toVersion ? ` to v${status.toVersion}` : ""}`}
+                    >
+                      The new version passed its health check
+                      {status.imageTag ? <> and is pinned to <code className="font-mono">{status.imageTag}</code></> : null}.
+                    </Banner>
                   )}
                   {status.phase === "rolled_back" && (
-                    <Alert variant="destructive">
-                      <AlertTriangle />
-                      <AlertTitle>
-                        {status.rollbackHealthy
-                          ? `The update${status.toVersion ? ` to v${status.toVersion}` : ""} failed and was rolled back`
-                          : "The update failed and the rollback is not healthy either"}
-                      </AlertTitle>
-                      <AlertDescription>
-                        {status.error}
-                        {status.rollbackHealthy
-                          ? " The previous version is running again with your data untouched."
-                          : " Check the containers on the server (docker compose ps / logs)."}
-                      </AlertDescription>
-                    </Alert>
+                    <Banner
+                      tone="danger"
+                      icon={AlertTriangle}
+                      title={status.rollbackHealthy
+                        ? `The update${status.toVersion ? ` to v${status.toVersion}` : ""} failed and was rolled back`
+                        : "The update failed and the rollback is not healthy either"}
+                    >
+                      {status.error}
+                      {status.rollbackHealthy
+                        ? " The previous version is running again with your data untouched."
+                        : " Check the containers on the server (docker compose ps / logs)."}
+                    </Banner>
                   )}
                   {status.phase === "failed" && (
-                    <Alert variant="destructive">
-                      <AlertTriangle />
-                      <AlertTitle>The update did not start</AlertTitle>
-                      <AlertDescription>{status.error} Nothing was changed.</AlertDescription>
-                    </Alert>
+                    <Banner tone="danger" icon={AlertTriangle} title="The update did not start">
+                      {status.error} Nothing was changed.
+                    </Banner>
                   )}
                   {status.phase === "rolled_back" && status.schemaChanged && (
                     <p className="text-sm text-muted-foreground">
@@ -582,22 +592,23 @@ export default function SettingsPage() {
             </div>
 
             <div className="space-y-5 p-4">
-              {secError && (
-                <Alert variant="destructive"><AlertTriangle /><AlertDescription>{secError}</AlertDescription></Alert>
-              )}
-              {secSuccess && (
-                <Alert><CheckCircle2 className="text-success" /><AlertDescription className="text-foreground">{secSuccess}</AlertDescription></Alert>
-              )}
+              {secError && <Banner tone="danger" icon={AlertTriangle}>{secError}</Banner>}
+              {secSuccess && <Banner tone="success" role="status">{secSuccess}</Banner>}
 
               {authStatus && !authStatus.enabled && (
                 <form onSubmit={handleEnableLogin} className="space-y-3">
-                  <Alert variant="destructive">
-                    <AlertTriangle />
-                    <AlertDescription>Anyone who can reach this URL can access the dashboard. Set a username and password to lock it down.</AlertDescription>
-                  </Alert>
-                  <Field id="new-username" label="Username" autoComplete="username" value={newUsername} onChange={e => setNewUsername(e.target.value)} required />
-                  <Field id="new-password" label="Password" type="password" autoComplete="new-password" value={newPassword} onChange={e => setNewPassword(e.target.value)} required minLength={8} />
-                  <Field id="confirm-password" label="Confirm password" type="password" autoComplete="new-password" value={confirmPwd} onChange={e => setConfirmPwd(e.target.value)} required minLength={8} />
+                  <Banner tone="danger" icon={AlertTriangle}>
+                    Anyone who can reach this URL can access the dashboard. Set a username and password to lock it down.
+                  </Banner>
+                  <Field id="new-username" label="Username" autoComplete="username" value={newUsername} onChange={setNewUsername} required />
+                  <div>
+                    <Field id="new-password" label="Password" type="password" autoComplete="new-password" value={newPassword} onChange={setNewPassword} validate={minLength} required />
+                    <PasswordStrength value={newPassword} rules={PASSWORD_RULES} />
+                  </div>
+                  <Field
+                    id="confirm-password" label="Confirm password" type="password" autoComplete="new-password" value={confirmPwd} onChange={setConfirmPwd}
+                    validate={v => (v && v !== newPassword ? "Passwords do not match" : null)} required
+                  />
                   <Button type="submit" disabled={secLoading || !newUsername || !newPassword || !confirmPwd}>
                     {secLoading ? <Loader2 className="animate-spin" /> : <Shield />}
                     {secLoading ? "Enabling…" : "Enable login protection"}
@@ -608,9 +619,12 @@ export default function SettingsPage() {
               {authStatus?.enabled && (
                 <form onSubmit={handleChangePassword} className="space-y-3">
                   <h3 className="text-ui font-semibold">Change password</h3>
-                  <Field id="cur-password" label="Current password" type="password" autoComplete="current-password" value={curPassword} onChange={e => setCurPassword(e.target.value)} required />
-                  <Field id="chg-password" label="New password" type="password" autoComplete="new-password" value={chgPassword} onChange={e => setChgPassword(e.target.value)} required minLength={8} />
-                  <Field id="chg-confirm" label="Confirm new password" type="password" autoComplete="new-password" value={chgConfirm} onChange={e => setChgConfirm(e.target.value)} required minLength={8} />
+                  <Field id="cur-password" label="Current password" type="password" autoComplete="current-password" value={curPassword} onChange={setCurPassword} required />
+                  <div>
+                    <Field id="chg-password" label="New password" type="password" autoComplete="new-password" value={chgPassword} onChange={setChgPassword} validate={minLength} required />
+                    <PasswordStrength value={chgPassword} rules={PASSWORD_RULES} />
+                  </div>
+                  <Field id="chg-confirm" label="Confirm new password" type="password" autoComplete="new-password" value={chgConfirm} onChange={setChgConfirm} required />
                   {chgConfirm && chgPassword !== chgConfirm && (
                     <p role="alert" className="text-xs text-danger">Passwords do not match.</p>
                   )}

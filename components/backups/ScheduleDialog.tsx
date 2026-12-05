@@ -1,14 +1,16 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Switch } from "@/components/ui/switch"
-import { Field, selectCls } from "./DestinationDialog"
+import { Modal } from "@/components/interior/modal"
+import type { DropdownItem } from "@/components/interior/dropdown"
+import { Select } from "@/components/pn/Select"
+import { NumberField } from "@/components/pn/NumberField"
+import { Field } from "@/components/pn/Field"
+import { SwitchRow } from "./DestinationDialog"
 import { api, asArray, errMsg, isPanel, WEEKDAYS, type Destination, type Frequency, type ManagedDb, type Schedule } from "./shared"
 
 type Form = {
@@ -28,6 +30,19 @@ const fromSchedule = (s: Schedule): Form => ({
   encrypt: s.encrypt, notifyOnSuccess: s.notifyOnSuccess, enabled: s.enabled,
 })
 
+const FREQUENCIES: DropdownItem[] = [
+  { value: "hourly", label: "Every hour" },
+  { value: "daily", label: "Daily" },
+  { value: "weekly", label: "Weekly" },
+]
+const DAYS: DropdownItem[] = WEEKDAYS.map((d, i) => ({ value: String(i), label: d }))
+const HOURS: DropdownItem[] = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${String(h).padStart(2, "0")}:00` }))
+
+/** Visible caption above a Select (the Select carries its own accessible name). */
+function Caption({ children }: { children: React.ReactNode }) {
+  return <span aria-hidden className="block text-xs text-muted-foreground">{children}</span>
+}
+
 /** Create / edit a backup schedule. */
 export function ScheduleDialog({ value, destinations, passphraseSet, onClose, onSaved, onAddDestination }: {
   value: Schedule | "new" | null
@@ -43,6 +58,7 @@ export function ScheduleDialog({ value, destinations, passphraseSet, onClose, on
   const [dbErr, setDbErr] = useState(false)
   const [saving, setSaving] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!value) return
@@ -82,102 +98,88 @@ export function ScheduleDialog({ value, destinations, passphraseSet, onClose, on
     } catch (e) { setErr(errMsg(e, "Could not save schedule")) } finally { setSaving(false) }
   }
 
+  const targets: DropdownItem[] = [
+    { value: "panel", label: "Panel (settings, keys, database)" },
+    ...(!targetKnown && !isPanel(form.target) ? [{ value: form.target, label: editing?.targetName || form.target }] : []),
+    ...(dbs ?? []).map(d => ({ value: `db:${d.id}`, label: `Database · ${d.name} (${d.engine})` })),
+  ]
+  const dropdown = (label: string, value: string, items: DropdownItem[], onChange: (v: string) => void) => (
+    <div className="space-y-1.5">
+      <Caption>{label}</Caption>
+      <Select label={label} value={value} onChange={onChange} items={items} />
+    </div>
+  )
+
   return (
-    <Dialog open={!!value} onOpenChange={o => { if (!o) onClose() }}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{editing ? "Edit schedule" : "New backup schedule"}</DialogTitle>
-          <DialogDescription>Backs up automatically on a timer, copies the result to every destination you pick and keeps only the newest copies.</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4">
-          <Field id="s-name" label="Name">
-            <Input id="s-name" value={form.name} onChange={e => set("name", e.target.value)} placeholder="Nightly panel backup" autoFocus />
-          </Field>
-
-          <Field id="s-target" label="What to back up" hint={dbErr ? "Could not load your databases. You can still back up the panel." : undefined}>
-            <select id="s-target" className={selectCls} value={form.target} onChange={e => set("target", e.target.value)}>
-              <option value="panel">Panel (settings, keys, database)</option>
-              {!targetKnown && !isPanel(form.target) && <option value={form.target}>{editing?.targetName || form.target}</option>}
-              {(dbs ?? []).map(d => <option key={d.id} value={`db:${d.id}`}>Database · {d.name} ({d.engine})</option>)}
-            </select>
-          </Field>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Field id="s-freq" label="How often">
-              <select id="s-freq" className={selectCls} value={form.frequency} onChange={e => set("frequency", e.target.value as Frequency)}>
-                <option value="hourly">Every hour</option>
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-              </select>
-            </Field>
-            {form.frequency === "weekly" && (
-              <Field id="s-day" label="Day">
-                <select id="s-day" className={selectCls} value={form.weekday} onChange={e => set("weekday", Number(e.target.value))}>
-                  {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
-                </select>
-              </Field>
-            )}
-            {form.frequency !== "hourly" && (
-              <Field id="s-hour" label="At (server time)">
-                <select id="s-hour" className={selectCls} value={form.hour} onChange={e => set("hour", Number(e.target.value))}>
-                  {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>)}
-                </select>
-              </Field>
-            )}
-          </div>
-
-          <Field id="s-ret" label="Keep the newest" hint="Older copies are deleted from every destination after each successful run.">
-            <div className="flex items-center gap-2">
-              <Input id="s-ret" type="number" min={1} max={365} value={form.retention} onChange={e => set("retention", Number(e.target.value))} className="w-24" />
-              <span className="text-sm text-muted-foreground">backups</span>
-            </div>
-          </Field>
-
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-medium">Store in</legend>
-            {destinations.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No destinations yet.{" "}
-                <button type="button" className="font-medium text-primary underline underline-offset-2" onClick={() => { onClose(); onAddDestination() }}>Add one first</button>.
-              </p>
-            ) : destinations.map(d => (
-              <label key={d.id} className="flex items-center gap-2 text-sm">
-                <Checkbox checked={form.destinationIds.includes(d.id)} onCheckedChange={v => toggleDest(d.id, v === true)} aria-label={`Store in ${d.name}`} />
-                <span className="font-medium">{d.name}</span>
-                <span className="text-xs text-muted-foreground">{d.type === "s3" ? "S3" : "local"}{d.enabled ? "" : " · disabled"}</span>
-              </label>
-            ))}
-          </fieldset>
-
-          <div className="space-y-2">
-            <label className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm">
-              <span>Encrypt backups<span className="block text-xs text-muted-foreground">Uses the panel passphrase.</span></span>
-              <Switch checked={form.encrypt} onCheckedChange={v => set("encrypt", v)} aria-label="Encrypt backups" />
-            </label>
-            {isPanel(form.target) && !form.encrypt && (
-              <p role="alert" className="text-xs font-medium text-warning">A panel backup contains your encryption keys and stored secrets. Anyone who gets an unencrypted copy gets all of them.</p>
-            )}
-            {form.encrypt && !passphraseSet && (
-              <p role="alert" className="text-xs font-medium text-warning">No passphrase is set yet. Set one on this page before this schedule can run.</p>
-            )}
-            <label className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm">
-              <span>Notify on success<span className="block text-xs text-muted-foreground">Failures are always reported through your alert channels.</span></span>
-              <Switch checked={form.notifyOnSuccess} onCheckedChange={v => set("notifyOnSuccess", v)} aria-label="Notify on success" />
-            </label>
-            <label className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm">
-              Enabled
-              <Switch checked={form.enabled} onCheckedChange={v => set("enabled", v)} aria-label="Schedule enabled" />
-            </label>
-          </div>
-          {err && <p role="alert" className="text-sm font-medium text-danger">{err}</p>}
-        </div>
-        <DialogFooter>
+    <Modal
+      open={!!value}
+      onClose={onClose}
+      initialFocusRef={nameRef}
+      maxWidth={512}
+      maxHeight="90svh"
+      title={editing ? "Edit schedule" : "New backup schedule"}
+      description="Backs up automatically on a timer, copies the result to every destination you pick and keeps only the newest copies."
+      footer={
+        <>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button onClick={save} disabled={saving || !valid}>
             {saving && <Loader2 className="size-4 animate-spin" />} {editing ? "Save changes" : "Create schedule"}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Field id="s-name" inputRef={nameRef} label="Name" value={form.name} onChange={v => set("name", v)} hint="For example: Nightly panel backup" required />
+
+        <div className="space-y-1.5">
+          {dropdown("What to back up", form.target, targets, v => set("target", v))}
+          {dbErr && <p className="text-xs text-muted-foreground">Could not load your databases. You can still back up the panel.</p>}
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {dropdown("How often", form.frequency, FREQUENCIES, v => set("frequency", v as Frequency))}
+          {form.frequency === "weekly" && dropdown("Day", String(form.weekday), DAYS, v => set("weekday", Number(v)))}
+          {form.frequency !== "hourly" && dropdown("At (server time)", String(form.hour), HOURS, v => set("hour", Number(v)))}
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="sch-retention" className="block text-xs text-muted-foreground">Keep the newest</label>
+          <div className="flex items-center gap-2">
+            <NumberField id="sch-retention" label="Backups to keep" bare size="sm" min={1} max={365} value={form.retention} onChange={v => set("retention", v)} className="w-36" />
+            <span className="text-sm text-muted-foreground">backups</span>
+          </div>
+          <p className="text-xs text-muted-foreground">Older copies are deleted from every destination after each successful run.</p>
+        </div>
+
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-medium">Store in</legend>
+          {destinations.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No destinations yet.{" "}
+              <button type="button" className="font-medium text-primary underline underline-offset-2" onClick={() => { onClose(); onAddDestination() }}>Add one first</button>.
+            </p>
+          ) : destinations.map(d => (
+            <label key={d.id} className="flex items-center gap-2 text-sm">
+              <Checkbox checked={form.destinationIds.includes(d.id)} onCheckedChange={v => toggleDest(d.id, v === true)} aria-label={`Store in ${d.name}`} />
+              <span className="font-medium">{d.name}</span>
+              <span className="text-xs text-muted-foreground">{d.type === "s3" ? "S3" : "local"}{d.enabled ? "" : " · disabled"}</span>
+            </label>
+          ))}
+        </fieldset>
+
+        <div className="space-y-2">
+          <SwitchRow label="Encrypt backups" hint="Uses the panel passphrase." checked={form.encrypt} onChange={v => set("encrypt", v)} ariaLabel="Encrypt backups" />
+          {isPanel(form.target) && !form.encrypt && (
+            <p role="alert" className="text-xs font-medium text-warning">A panel backup contains your encryption keys and stored secrets. Anyone who gets an unencrypted copy gets all of them.</p>
+          )}
+          {form.encrypt && !passphraseSet && (
+            <p role="alert" className="text-xs font-medium text-warning">No passphrase is set yet. Set one on this page before this schedule can run.</p>
+          )}
+          <SwitchRow label="Notify on success" hint="Failures are always reported through your alert channels." checked={form.notifyOnSuccess} onChange={v => set("notifyOnSuccess", v)} ariaLabel="Notify on success" />
+          <SwitchRow label="Enabled" checked={form.enabled} onChange={v => set("enabled", v)} ariaLabel="Schedule enabled" />
+        </div>
+        {err && <p role="alert" className="text-sm font-medium text-danger">{err}</p>}
+      </div>
+    </Modal>
   )
 }

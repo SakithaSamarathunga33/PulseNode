@@ -3,7 +3,7 @@
 import { ThemeProvider } from "next-themes"
 import { MotionConfig } from "motion/react"
 import { usePathname } from "next/navigation"
-import { TooltipProvider } from "@/components/ui/tooltip"
+import { TooltipGroup } from "@/components/interior/tooltip-group"
 import { Toaster } from "@/components/ui/sonner"
 
 // Theme: light / dark / system, stored under the same "pn-theme" key as before.
@@ -21,7 +21,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     >
       {/* Every motion-based library component (Magic UI, React Bits, Kokonut, interior.dev) honours reduced motion. */}
       <MotionConfig reducedMotion="user">
-        <TooltipProvider delay={200}>{children}</TooltipProvider>
+        <TooltipGroup openDelay={200}>{children}</TooltipGroup>
       </MotionConfig>
       <Toaster position="bottom-right" richColors closeButton />
     </ThemeProvider>

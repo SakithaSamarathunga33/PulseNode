@@ -12,14 +12,15 @@ import { toast } from "sonner"
 import { getSocket } from "@/lib/socket"
 import { TerminalWindow } from "@/components/magicui/terminal"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
+import { TaskSteps } from "@/components/interior/task-steps"
+import { Banner } from "@/components/pn/Banner"
+import { Field } from "@/components/pn/Field"
+import { Tip } from "@/components/pn/Tip"
 import { PageHeader, PageBody } from "@/components/pn/PageHeader"
 import { SearchInput } from "@/components/pn/SearchInput"
-import { FormField, ChoiceGroup, BUILD_METHODS } from "@/components/projects/forms"
+import { ChoiceGroup, PortField, BUILD_METHODS } from "@/components/projects/forms"
+import { Select } from "@/components/pn/Select"
 import { EnvEditor, envProblem, envRowsToObject, newEnvRow, type EnvRow } from "@/components/projects/EnvEditor"
 import { WildcardHint } from "@/components/domain/wildcard"
 import { cn } from "@/lib/utils"
@@ -394,9 +395,14 @@ function NewProjectForm() {
             </div>
             <div role="radiogroup" aria-label="Repositories" className="max-h-96 overflow-y-auto">
               {reposLoading ? (
-                <div className="space-y-2 px-4 py-3" aria-busy="true">
-                  {[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-12" />)}
-                </div>
+                <SkeletonSwap
+                  ready={false}
+                  label="Repositories"
+                  reserve={240}
+                  skeleton={<div className="space-y-2 px-4 py-3">{[0, 1, 2, 3].map(i => <div key={i} className="h-12 rounded-lg bg-muted" />)}</div>}
+                >
+                  {null}
+                </SkeletonSwap>
               ) : reposError ? (
                 <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
                   <p className="text-sm text-muted-foreground">Could not load repositories. Is GitHub connected?</p>
@@ -440,19 +446,15 @@ function NewProjectForm() {
             </div>
             {selectedRepo && (
               <div className="flex flex-wrap items-center gap-3 border-t bg-muted/30 px-4 py-3">
-                <span className="text-ui text-muted-foreground">Branch</span>
+                <span aria-hidden className="text-ui text-muted-foreground">Branch</span>
                 <Select
+                  label="Branch"
+                  mono
+                  className="w-48"
                   value={selectedBranch}
-                  onValueChange={v => setSelectedBranch(v as string)}
+                  onChange={setSelectedBranch}
                   items={branches.map(b => ({ value: b, label: b }))}
-                >
-                  <SelectTrigger id="branch-select" aria-label="Branch" size="sm" className="w-48 font-mono text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {branches.map(b => <SelectItem key={b} value={b} className="font-mono">{b}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+                />
                 {monorepo === null ? (
                   <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
                     <Loader2 className="size-3.5 animate-spin" aria-hidden />Checking layout…
@@ -504,51 +506,29 @@ function NewProjectForm() {
             )}
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <FormField label="Project name" htmlFor="np-name">
-                <Input id="np-name" value={name} onChange={e => setName(e.target.value)} spellCheck={false} className="h-9 font-mono" />
-              </FormField>
+              <Field id="np-name" label="Project name" value={name} onChange={setName} autoComplete="off" required />
               <div className={cn("grid gap-3", combined && "grid-cols-2")}>
-                <FormField label={combined ? "Frontend port" : "Container port"} htmlFor="np-port">
-                  <Input id="np-port" type="number" inputMode="numeric" value={port} onChange={e => setPort(e.target.value)} className="h-9 font-mono tabular-nums" />
-                </FormField>
-                {combined && (
-                  <FormField label="Backend port" htmlFor="np-bport">
-                    <Input id="np-bport" type="number" inputMode="numeric" value={backendPort} onChange={e => setBackendPort(e.target.value)} className="h-9 font-mono tabular-nums" />
-                  </FormField>
-                )}
+                <PortField id="np-port" label={combined ? "Frontend port" : "Container port"} value={port} onChange={setPort} />
+                {combined && <PortField id="np-bport" label="Backend port" value={backendPort} onChange={setBackendPort} />}
               </div>
             </div>
 
             <Section title="Domain">
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <Globe className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                  <Input
-                    id="np-domain"
-                    aria-label="Domain"
-                    value={domain}
-                    onChange={e => setDomain(e.target.value)}
-                    placeholder="app.yourdomain.com"
-                    spellCheck={false}
-                    className="h-9 pl-8 font-mono"
-                  />
+              <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                  <Field id="np-domain" label="Domain" hint="e.g. app.yourdomain.com" value={domain} onChange={setDomain} autoComplete="off" required />
                 </div>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-9"
-                        aria-label="Generate random subdomain"
-                        onClick={() => setDomain(randomName() + "." + (rootDomain || "example.com"))}
-                      />
-                    }
+                <Tip content={`Random subdomain${rootDomain ? ` on ${rootDomain}` : ""}`}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="mt-5 h-10"
+                    aria-label="Generate random subdomain"
+                    onClick={() => setDomain(randomName() + "." + (rootDomain || "example.com"))}
                   >
                     <Shuffle className="size-3.5" />Random
-                  </TooltipTrigger>
-                  <TooltipContent>Random subdomain{rootDomain ? ` on ${rootDomain}` : ""}</TooltipContent>
-                </Tooltip>
+                  </Button>
+                </Tip>
               </div>
               <p className="text-xs text-muted-foreground">Must point to this server via DNS. Caddy issues a TLS certificate automatically once it does.</p>
               <WildcardHint domain={domain} />
@@ -605,11 +585,20 @@ function NewProjectForm() {
               ))}
             </dl>
 
-            {error && (
-              <Alert variant="destructive">
-                <AlertCircle />
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
+            {error && <Banner tone="danger">{error}</Banner>}
+
+            {(creating || started) && (
+              <TaskSteps
+                label="Deployment progress"
+                className="rounded-xl border bg-card px-3 py-2 shadow-card"
+                steps={[
+                  { id: "create", label: "Create project" },
+                  { id: "build", label: "Build and deploy" },
+                  { id: "live", label: domain ? `Live at ${domain}` : "Live" },
+                ]}
+                current={!started ? 0 : dep.status === "success" ? 3 : 1}
+                failed={dep?.status === "failed"}
+              />
             )}
 
             {started && (
@@ -640,10 +629,7 @@ function NewProjectForm() {
               </Panel>
             )}
             {finished && dep.status === "failed" && (
-              <Alert variant="destructive" role="status">
-                <AlertCircle />
-                <AlertDescription>The deployment failed. Open the project to read the log, fix the settings and redeploy.</AlertDescription>
-              </Alert>
+              <Banner tone="danger" role="status">The deployment failed. Open the project to read the log, fix the settings and redeploy.</Banner>
             )}
           </section>
         )}

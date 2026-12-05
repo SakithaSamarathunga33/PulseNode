@@ -11,21 +11,18 @@ import {
 import { toast } from "sonner"
 import { getSocket } from "@/lib/socket"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Switch } from "@/components/ui/switch"
-import { Label } from "@/components/ui/label"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { SpringSwitch } from "@/components/interior/spring-switch"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
+import { useTabs, type TabItem } from "@/components/interior/tabs"
+import { Banner } from "@/components/pn/Banner"
+import { Menu } from "@/components/pn/Menu"
+import { Field } from "@/components/pn/Field"
 import { PageHeader, PageBody } from "@/components/pn/PageHeader"
 import { EmptyState } from "@/components/pn/EmptyState"
 import { ConfirmDialog } from "@/components/pn/ConfirmDialog"
 import { Pill } from "@/components/dashboard/Pill"
-import { FormField, ChoiceGroup, BUILD_METHODS } from "@/components/projects/forms"
+import { ChoiceGroup, PortField, BUILD_METHODS } from "@/components/projects/forms"
+import { Select } from "@/components/pn/Select"
 import { EnvEditor, envProblem, envRowsFromJson, envRowsToObject, type EnvRow } from "@/components/projects/EnvEditor"
 import { DeleteProjectDialog } from "@/components/projects/DeleteProjectDialog"
 import { LogPane, type LogEntry } from "@/components/projects/LogPane"
@@ -42,6 +39,9 @@ import { LoadingButton } from "@/components/interior/loading-button"
 const GO_API = API_BASE
 
 type WebhookStatus = { installed: boolean; supported: boolean; url: string; error?: string }
+
+const TAB_ITEMS: TabItem[] = [{ value: "logs", label: "Logs" }, { value: "history", label: "History" }]
+const TAB_ICON = { logs: Terminal, history: History } as const
 
 
 export default function ProjectDetailPage() {
@@ -82,6 +82,7 @@ export default function ProjectDetailPage() {
   // Only consulted while no project is loaded, so a failed background refresh
   // never replaces a page that already rendered.
   const [loadErr, setLoadErr] = useState<"notfound" | "error" | null>(null)
+  const tabs = useTabs({ items: TAB_ITEMS, value: tab, onValueChange: v => setTab(v as typeof tab) })
 
   const fetchProject = useCallback(async () => {
     try {
@@ -334,11 +335,20 @@ export default function ProjectDetailPage() {
       <>
         <PageHeader icon={FolderGit2} title="Loading project…" />
         <PageBody>
-          <div className="space-y-3" aria-busy="true">
-            <Skeleton className="h-10 w-72" />
-            <Skeleton className="h-40" />
-            <Skeleton className="h-64" />
-          </div>
+          <SkeletonSwap
+            ready={false}
+            label="Project"
+            reserve={480}
+            skeleton={
+              <div className="space-y-3">
+                <div className="h-10 w-72 rounded-lg bg-muted" />
+                <div className="h-40 rounded-xl bg-muted" />
+                <div className="h-64 rounded-xl bg-muted" />
+              </div>
+            }
+          >
+            {null}
+          </SkeletonSwap>
         </PageBody>
       </>
     )
@@ -348,16 +358,17 @@ export default function ProjectDetailPage() {
       <>
         <PageHeader icon={FolderGit2} title="Could not load project" description={<BackLink />} />
         <PageBody>
-          <Alert variant="destructive">
-            <AlertCircle />
-            <AlertTitle>Could not load this project</AlertTitle>
-            <AlertDescription className="flex flex-wrap items-center gap-3">
-              The request to the PulseNode API failed.
+          <Banner
+            tone="danger"
+            title="Could not load this project"
+            action={
               <Button variant="outline" size="sm" onClick={() => { setLoading(true); setLoadErr(null); Promise.all([fetchProject(), fetchDeployments()]).finally(() => setLoading(false)) }}>
                 <RefreshCw className="size-3.5" />Retry
               </Button>
-            </AlertDescription>
-          </Alert>
+            }
+          >
+            The request to the PulseNode API failed.
+          </Banner>
         </PageBody>
       </>
     )
@@ -397,11 +408,7 @@ export default function ProjectDetailPage() {
 
   return (
     <div className="flex min-h-0 flex-col xl:h-full">
-      <Tabs
-        value={tab}
-        onValueChange={v => setTab(v as typeof tab)}
-        className="min-h-0 flex-1 gap-0"
-      >
+      <div className="flex min-h-0 flex-1 flex-col">
         <PageHeader
           icon={FolderGit2}
           title={
@@ -443,27 +450,17 @@ export default function ProjectDetailPage() {
                   </LoadingButton>
                 </span>
               )}
-              <DropdownMenu>
-                <DropdownMenuTrigger render={<Button variant="outline" size="icon" aria-label="More actions" />}>
-                  <MoreHorizontal className="size-4" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-52">
-                  <DropdownMenuGroup>
-                    <DropdownMenuItem onClick={() => copyText(project.ID, "Project ID")}>
-                      <Copy />Copy project ID
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => window.open(project.RepoURL, "_blank", "noopener,noreferrer")}>
-                      <ExternalLink />Open repository
-                    </DropdownMenuItem>
-                  </DropdownMenuGroup>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuGroup>
-                    <DropdownMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
-                      <Trash2 />Delete project
-                    </DropdownMenuItem>
-                  </DropdownMenuGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <Menu
+                label="Project actions"
+                className="w-52"
+                trigger={<Button variant="outline" size="icon" aria-label="More actions"><MoreHorizontal className="size-4" /></Button>}
+                items={[
+                  { label: "Copy project ID", icon: Copy, onSelect: () => copyText(project.ID, "Project ID") },
+                  { label: "Open repository", icon: ExternalLink, onSelect: () => window.open(project.RepoURL, "_blank", "noopener,noreferrer") },
+                  { separator: true },
+                  { label: "Delete project", icon: Trash2, destructive: true, onSelect: () => setConfirmDelete(true) },
+                ]}
+              />
             </>
           }
         />
@@ -476,34 +473,36 @@ export default function ProjectDetailPage() {
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {tab === "logs" && deployments.length > 0 && (
             <div className="flex min-w-0 flex-1 items-center gap-2">
-              <Label htmlFor="dep-select" className="text-xs text-muted-foreground">Deployment</Label>
+              <span aria-hidden className="text-xs text-muted-foreground">Deployment</span>
               <Select
+                label="Deployment"
+                mono
+                className="w-full max-w-sm"
                 value={activeDep ?? ""}
-                onValueChange={v => setActiveDep(v as string)}
+                onChange={setActiveDep}
                 items={deployments.map(d => ({ value: d.ID, label: `${d.ID.slice(0, 14)} — ${d.Status} — ${age(d.CreatedAt)}` }))}
-              >
-                <SelectTrigger id="dep-select" size="sm" className="w-full max-w-sm font-mono text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {deployments.map(d => (
-                    <SelectItem key={d.ID} value={d.ID} className="font-mono text-xs">
-                      {d.ID.slice(0, 14)} — {d.Status} — {age(d.CreatedAt)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              />
             </div>
           )}
-          <TabsList className="ml-auto shrink-0" aria-label="Logs and history">
-            <TabsTrigger value="logs">
-              <Terminal className="size-4" />Logs
-              {busyNow && <><span className="size-1.5 rounded-full bg-success motion-safe:animate-pulse" aria-hidden /><span className="sr-only">(live)</span></>}
-            </TabsTrigger>
-            <TabsTrigger value="history"><History className="size-4" />History</TabsTrigger>
-          </TabsList>
+          {/* interior `tabs` (useTabs: roving focus, arrows, Home/End), styled as the h-8 segmented row */}
+          <div {...tabs.tabListProps} aria-label="Logs and history" className="ml-auto inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-muted p-0.5">
+            {TAB_ITEMS.map((item, i) => {
+              const Icon = TAB_ICON[item.value as keyof typeof TAB_ICON]
+              return (
+                <button
+                  key={item.value}
+                  {...tabs.getTabProps(item, i)}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-ui font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 aria-selected:bg-background aria-selected:text-foreground aria-selected:shadow-card"
+                >
+                  <Icon className="size-4" aria-hidden />{item.label}
+                  {item.value === "logs" && busyNow && <><span className="size-1.5 rounded-full bg-success motion-safe:animate-pulse" aria-hidden /><span className="sr-only">(live)</span></>}
+                </button>
+              )
+            })}
+          </div>
         </div>
-        <TabsContent value="logs" className="flex min-h-0 flex-1 flex-col gap-3">
+        {tab === "logs" && (
+        <div {...tabs.getPanelProps("logs")} className="flex min-h-0 flex-1 flex-col gap-3 outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
           <LogPane
             className="flex-1"
             title={`${activeDep ? activeDep.slice(0, 14) + " · " : ""}pulsenode build`}
@@ -511,17 +510,20 @@ export default function ProjectDetailPage() {
             state={logState}
             transport={logState === "live" ? "Streaming over WebSocket" : "Stored deployment log"}
           />
-        </TabsContent>
+        </div>
+        )}
 
         {/* History tab */}
-        <TabsContent value="history" className="min-h-0 flex-1 overflow-auto">
+        {tab === "history" && (
+        <div {...tabs.getPanelProps("history")} className="min-h-0 flex-1 overflow-auto rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
           <DeploymentHistory
             deployments={deployments}
             rolling={rolling}
             onViewLogs={depID => { setActiveDep(depID); setTab("logs") }}
             onRollback={setRollbackTarget}
           />
-        </TabsContent>
+        </div>
+        )}
         </section>
 
         {/* Settings: always visible on the right */}
@@ -559,12 +561,9 @@ export default function ProjectDetailPage() {
                 ))}
               </dl>
               {webhook?.error && (
-                <div className="border-t p-3">
-                  <Alert variant="destructive">
-                    <AlertCircle />
-                    <AlertDescription>{webhook.error}</AlertDescription>
-                  </Alert>
-                </div>
+                <p role="alert" className="flex items-start gap-2 border-t px-4 py-3 text-xs text-danger">
+                  <AlertCircle className="mt-px size-3.5 shrink-0" aria-hidden />{webhook.error}
+                </p>
               )}
               {webhook?.supported && !webhook.installed && (
                 <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3 text-ui text-muted-foreground">
@@ -589,28 +588,22 @@ export default function ProjectDetailPage() {
               description="Changes apply on the next deployment."
               aside={
                 <div className="flex items-center gap-2 text-ui text-muted-foreground">
-                  <Label htmlFor="auto-deploy" className="flex items-center gap-1.5 font-normal">
-                    <Zap className="size-3.5" aria-hidden />Auto deploy on push
-                  </Label>
-                  <Switch id="auto-deploy" checked={form.autoDeploy} onCheckedChange={v => setF("autoDeploy", v)} />
+                  <span aria-hidden className="flex items-center gap-1.5">
+                    <Zap className="size-3.5" />Auto deploy on push
+                  </span>
+                  <SpringSwitch label="Auto deploy on push" checked={form.autoDeploy} onCheckedChange={v => setF("autoDeploy", v)} />
                 </div>
               }
             >
               <div className="space-y-5 p-4">
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <FormField label="Project name" htmlFor="ps-name">
-                    <Input id="ps-name" value={form.name} onChange={e => setF("name", e.target.value)} spellCheck={false} className="h-9 font-mono text-xs" />
-                  </FormField>
-                  <FormField label="Branch" htmlFor="ps-branch">
-                    <Input id="ps-branch" value={form.branch} onChange={e => setF("branch", e.target.value)} spellCheck={false} className="h-9 font-mono text-xs" />
-                  </FormField>
-                  <FormField label="Domain" htmlFor="ps-domain">
-                    <Input id="ps-domain" value={form.domain} onChange={e => setF("domain", e.target.value)} placeholder="app.yourdomain.com" spellCheck={false} className="h-9 font-mono text-xs" />
-                    <WildcardHint domain={form.domain} className="mt-1.5" />
-                  </FormField>
-                  <FormField label="Container port" htmlFor="ps-port">
-                    <Input id="ps-port" type="number" inputMode="numeric" value={form.port} onChange={e => setF("port", e.target.value)} className="h-9 font-mono text-xs tabular-nums" />
-                  </FormField>
+                <div className="grid gap-x-3 gap-y-1 sm:grid-cols-2">
+                  <Field id="ps-name" label="Project name" value={form.name} onChange={v => setF("name", v)} autoComplete="off" />
+                  <Field id="ps-branch" label="Branch" value={form.branch} onChange={v => setF("branch", v)} autoComplete="off" />
+                  <div className="min-w-0">
+                    <Field id="ps-domain" label="Domain" hint="e.g. app.yourdomain.com" value={form.domain} onChange={v => setF("domain", v)} autoComplete="off" />
+                    <WildcardHint domain={form.domain} />
+                  </div>
+                  <PortField id="ps-port" label="Container port" value={form.port} onChange={v => setF("port", v)} />
                 </div>
                 <div className="space-y-1.5">
                   <p className="text-sm leading-none font-medium">Build method</p>
@@ -657,12 +650,7 @@ export default function ProjectDetailPage() {
               )}
             </Panel>
 
-            {settingsErr && (
-              <Alert variant="destructive">
-                <AlertCircle />
-                <AlertDescription>{settingsErr}</AlertDescription>
-              </Alert>
-            )}
+            {settingsErr && <Banner tone="danger">{settingsErr}</Banner>}
 
             {/* Save bar: sticks to the bottom while there are unsaved changes */}
             <div
@@ -696,7 +684,7 @@ export default function ProjectDetailPage() {
             </div>
         </div>
         </div>
-      </Tabs>
+      </div>
 
       {confirmDelete && (
         <DeleteProjectDialog

@@ -3,11 +3,9 @@
 import { AlertTriangle, ChevronDown, MoreHorizontal, PauseCircle, XCircle } from "lucide-react"
 import type { Process } from "@/lib/types"
 import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { Menu } from "@/components/pn/Menu"
 import { Pill } from "@/components/dashboard/Pill"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { Tip } from "@/components/pn/Tip"
 import { ConfirmDialog } from "@/components/pn/ConfirmDialog"
 
 export type DialogState = { type: "kill" | "suspend"; proc: Process } | null
@@ -29,35 +27,23 @@ export function ProcessActions({ proc, onRequest }: {
   onRequest: (type: "kill" | "suspend", p: Process) => void
 }) {
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={<Button variant="outline" size="xs" aria-label={`Actions for PID ${proc.pid}`} />}
-      >
-        <MoreHorizontal className="size-3.5" />
-        Actions
-        <ChevronDown className="size-3" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel className="font-mono">PID {proc.pid} · {procName(proc)}</DropdownMenuLabel>
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => onRequest("suspend", proc)}>
-          <PauseCircle className="text-warning" />
-          <span className="flex flex-col">
-            <span className="font-medium">Suspend</span>
-            <span className="text-xs text-muted-foreground">SIGSTOP · pause execution</span>
-          </span>
-        </DropdownMenuItem>
-        <DropdownMenuItem variant="destructive" onClick={() => onRequest("kill", proc)}>
-          <XCircle />
-          <span className="flex flex-col">
-            <span className="font-medium">Kill process</span>
-            <span className="text-xs text-muted-foreground">SIGKILL · force terminate</span>
-          </span>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Menu
+      label={`Actions for PID ${proc.pid}`}
+      className="w-52"
+      trigger={
+        <Button variant="outline" size="xs" aria-label={`Actions for PID ${proc.pid}`}>
+          <MoreHorizontal className="size-3.5" />
+          Actions
+          <ChevronDown className="size-3" />
+        </Button>
+      }
+      items={[
+        { heading: <>PID {proc.pid} · {procName(proc)}</>, className: "font-mono" },
+        { separator: true },
+        { label: "Suspend", description: "SIGSTOP · pause execution", icon: PauseCircle, iconClassName: "text-warning", onSelect: () => onRequest("suspend", proc) },
+        { label: "Kill process", description: "SIGKILL · force terminate", icon: XCircle, destructive: true, onSelect: () => onRequest("kill", proc) },
+      ]}
+    />
   )
 }
 
@@ -102,22 +88,16 @@ export function ProcessIconActions({ proc, onRequest }: {
 }) {
   return (
     <div className="flex justify-end gap-0.5">
-      <Tooltip>
-        <TooltipTrigger
-          render={<Button variant="ghost" size="icon-sm" aria-label={`Suspend PID ${proc.pid}`} onClick={() => onRequest("suspend", proc)} />}
-        >
+      <Tip content="Suspend (SIGSTOP)">
+        <Button variant="ghost" size="icon-sm" aria-label={`Suspend PID ${proc.pid}`} onClick={() => onRequest("suspend", proc)}>
           <PauseCircle className="size-4" />
-        </TooltipTrigger>
-        <TooltipContent>Suspend (SIGSTOP)</TooltipContent>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger
-          render={<Button variant="ghost" size="icon-sm" className="text-danger hover:text-danger" aria-label={`Kill PID ${proc.pid}`} onClick={() => onRequest("kill", proc)} />}
-        >
+        </Button>
+      </Tip>
+      <Tip content="Kill (SIGKILL)">
+        <Button variant="ghost" size="icon-sm" className="text-danger hover:text-danger" aria-label={`Kill PID ${proc.pid}`} onClick={() => onRequest("kill", proc)}>
           <XCircle className="size-4" />
-        </TooltipTrigger>
-        <TooltipContent>Kill (SIGKILL)</TooltipContent>
-      </Tooltip>
+        </Button>
+      </Tip>
     </div>
   )
 }

@@ -1,12 +1,9 @@
-import { Label } from "@/components/ui/label"
-
-export const selectCls =
-  "h-8 w-full rounded-lg border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-
-export function Field({ id, label, children, hint }: { id: string; label: string; children: React.ReactNode; hint?: string }) {
+/** Label + control + hint for controls a floating label can't wrap (Select, NumberStepper) or that need a placeholder and a multi-line hint. */
+export function Field({ id, label, children, hint }: { id?: string; label: string; children: React.ReactNode; hint?: string }) {
+  const cls = "text-sm leading-none font-medium select-none"
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
+      {id ? <label htmlFor={id} className={cls}>{label}</label> : <p className={cls} aria-hidden>{label}</p>}
       {children}
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>

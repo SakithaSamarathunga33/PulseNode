@@ -4,14 +4,14 @@ import { nodeApi, type ApiError } from "@/lib/api"
 import { useState, useEffect, useRef, useCallback, useMemo } from "react"
 import Link from "next/link"
 import {
-  Plus, FolderGit2, GitBranch, Boxes, Server, AlertCircle, RefreshCw, RotateCcw, ArrowRight, Loader2, CircleX,
+  Plus, FolderGit2, GitBranch, Boxes, Server, RefreshCw, RotateCcw, ArrowRight, Loader2, CircleX,
 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
+import { Banner } from "@/components/pn/Banner"
+import { Tip } from "@/components/pn/Tip"
 import { PageHeader, PageBody } from "@/components/pn/PageHeader"
 import { EmptyState } from "@/components/pn/EmptyState"
 import { Segmented } from "@/components/pn/Segmented"
@@ -179,12 +179,11 @@ function ProjectCard({ proj, busy, onRedeploy }: { proj: Project; busy: boolean;
         </Meta>
         <Meta label="Domain">
           {proj.Domain ? (
-            <Tooltip>
-              <TooltipTrigger render={<a href={`https://${proj.Domain}`} target="_blank" rel="noopener noreferrer" className="truncate hover:underline" />}>
+            <Tip content={proj.Domain} className="max-w-sm break-all font-mono">
+              <a href={`https://${proj.Domain}`} target="_blank" rel="noopener noreferrer" className="truncate hover:underline">
                 {proj.Domain}<span className="sr-only"> (opens in a new tab)</span>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-sm break-all font-mono">{proj.Domain}</TooltipContent>
-            </Tooltip>
+              </a>
+            </Tip>
           ) : "—"}
         </Meta>
         <Meta label="Build">
@@ -433,20 +432,27 @@ export default function ProjectsPage() {
       />
       <PageBody>
         {loading ? (
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3" aria-busy="true">
-            {[0, 1, 2].map(i => <Skeleton key={i} className="h-44 rounded-xl" />)}
-          </div>
+          <SkeletonSwap
+            ready={false}
+            label="Projects"
+            reserve={176}
+            className="overflow-hidden!"
+            skeleton={<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map(i => <div key={i} className="h-44 rounded-xl bg-muted" />)}</div>}
+          >
+            {null}
+          </SkeletonSwap>
         ) : error && projects.length === 0 ? (
-          <Alert variant="destructive">
-            <AlertCircle />
-            <AlertTitle>Could not load projects</AlertTitle>
-            <AlertDescription className="flex flex-wrap items-center gap-3">
-              The request to the PulseNode API failed.
+          <Banner
+            tone="danger"
+            title="Could not load projects"
+            action={
               <Button variant="outline" size="sm" onClick={() => { setLoading(true); fetchProjects() }}>
                 <RefreshCw className="size-3.5" />Retry
               </Button>
-            </AlertDescription>
-          </Alert>
+            }
+          >
+            The request to the PulseNode API failed.
+          </Banner>
         ) : entries.length === 0 ? (
           <EmptyState
             icon={FolderGit2}
@@ -477,6 +483,7 @@ export default function ProjectsPage() {
               />
               <div className="relative ml-auto w-full sm:w-72">
                 <SearchInput
+                  shortcut="/"
                   ref={searchRef}
                   aria-label="Search projects"
                   placeholder="Search projects, repos, domains"
@@ -484,15 +491,11 @@ export default function ProjectsPage() {
                   onChange={e => setQuery(e.target.value)}
                   className="max-w-none"
                 />
-                <kbd className="pointer-events-none absolute top-1/2 right-2 hidden h-[18px] min-w-[18px] -translate-y-1/2 items-center justify-center rounded border bg-muted px-1 font-mono text-2xs text-muted-foreground sm:inline-flex">/</kbd>
               </div>
             </div>
 
             {error && (
-              <Alert variant="destructive">
-                <AlertCircle />
-                <AlertDescription>Could not refresh projects — showing the last loaded list.</AlertDescription>
-              </Alert>
+              <Banner tone="danger">Could not refresh projects — showing the last loaded list.</Banner>
             )}
 
             {visible.length === 0 ? (

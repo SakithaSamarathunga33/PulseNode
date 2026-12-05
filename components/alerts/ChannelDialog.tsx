@@ -1,14 +1,16 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Loader2, Send } from "lucide-react"
 import { nodeApi } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Field, selectCls } from "./Field"
+import { Modal } from "@/components/interior/modal"
+import { Banner } from "@/components/pn/Banner"
+import { Field as TextField } from "@/components/pn/Field"
+import { Select } from "@/components/pn/Select"
+import { Field } from "./Field"
 import { CHANNEL_META, errMsg, sendJSON, type Channel, type ChannelType } from "./shared"
 
 // secret: stored encrypted and never returned (blank on edit = keep). plain: show the box as readable text while typing.
@@ -34,6 +36,11 @@ const CHANNEL_FIELDS: Record<ChannelType, FieldSpec[]> = {
   ],
 }
 
+const TYPE_ITEMS = (Object.keys(CHANNEL_META) as ChannelType[]).map(t => ({ value: t, label: CHANNEL_META[t].label }))
+const SECURITY_ITEMS = [
+  { value: "starttls", label: "STARTTLS (port 587)" }, { value: "tls", label: "TLS (port 465)" }, { value: "none", label: "None (not recommended)" },
+]
+
 export function ChannelDialog({ value, onClose, onSaved }: {
   value: Channel | "new" | null; onClose: () => void; onSaved: (c: Channel) => void
 }) {
@@ -45,6 +52,7 @@ export function ChannelDialog({ value, onClose, onSaved }: {
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const firstRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!value) return
@@ -79,62 +87,16 @@ export function ChannelDialog({ value, onClose, onSaved }: {
   }
 
   return (
-    <Dialog open={!!value} onOpenChange={o => { if (!o) onClose() }}>
-      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{editing ? "Edit channel" : "Add notification channel"}</DialogTitle>
-          <DialogDescription>{CHANNEL_META[type].desc}. Secrets are encrypted at rest and never shown again.</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4">
-          {!editing && (
-            <Field id="c-type" label="Type">
-              <select id="c-type" className={selectCls} value={type} onChange={e => { setType(e.target.value as ChannelType); setCfg({}); setErr(null) }}>
-                {(Object.keys(CHANNEL_META) as ChannelType[]).map(t => <option key={t} value={t}>{CHANNEL_META[t].label}</option>)}
-              </select>
-            </Field>
-          )}
-          <Field id="c-name" label="Name">
-            <Input id="c-name" value={name} onChange={e => setName(e.target.value)} placeholder={`${CHANNEL_META[type].label} alerts`} />
-          </Field>
-          {fields.map(f => {
-            const stored = !!editing && f.secret && editing.config[`${f.key}Set`] === "true"
-            const savedHint = stored ? editing?.config[`${f.key}Hint`] : undefined
-            return (
-              <Field
-                key={f.key} id={`c-${f.key}`} label={f.label}
-                hint={stored ? `Saved${savedHint ? ` for ${savedHint}` : ""}. Leave blank to keep it.${f.hint && !f.plain ? ` ${f.hint}` : ""}` : f.hint}
-              >
-                <Input
-                  id={`c-${f.key}`} type={f.secret && !f.plain ? "password" : f.type ?? "text"} autoComplete="off"
-                  value={cfg[f.key] ?? ""} onChange={e => setCfg(c => ({ ...c, [f.key]: e.target.value }))}
-                  placeholder={stored ? (savedHint ? `${savedHint} (saved — leave blank to keep)` : "•••••••• (saved — leave blank to keep)") : f.placeholder}
-                  className={f.type === "number" ? undefined : "font-mono text-xs"}
-                />
-              </Field>
-            )
-          })}
-          {type === "smtp" && (
-            <Field id="c-sec" label="Encryption">
-              <select id="c-sec" className={selectCls} value={security} onChange={e => setSecurity(e.target.value)}>
-                <option value="starttls">STARTTLS (port 587)</option><option value="tls">TLS (port 465)</option><option value="none">None (not recommended)</option>
-              </select>
-            </Field>
-          )}
-          {err && (
-            <Alert variant="destructive">
-              <AlertDescription>
-                {err}
-                {/entered again/i.test(err) && (
-                  <span className="mt-1 block text-xs">
-                    You changed where this channel sends to. Saved secrets are never reused for a new destination — type the secret
-                    again, or put the original host back to leave it blank.
-                  </span>
-                )}
-              </AlertDescription>
-            </Alert>
-          )}
-        </div>
-        <DialogFooter className="sm:justify-between">
+    <Modal
+      open={!!value}
+      onClose={onClose}
+      title={editing ? "Edit channel" : "Add notification channel"}
+      description={`${CHANNEL_META[type].desc}. Secrets are encrypted at rest and never shown again.`}
+      initialFocusRef={firstRef}
+      maxWidth={512}
+      maxHeight="90svh"
+      footer={
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <Button variant="outline" onClick={test} disabled={testing || saving}>
             {testing ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />} Send test
           </Button>
@@ -144,8 +106,46 @@ export function ChannelDialog({ value, onClose, onSaved }: {
               {saving && <Loader2 className="size-4 animate-spin" />} {editing ? "Save" : "Add channel"}
             </Button>
           </div>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        {!editing && (
+          <Field id="c-type" label="Type">
+            <Select id="c-type" label="Type" items={TYPE_ITEMS} value={type} onChange={t => { setType(t); setCfg({}); setErr(null) }} />
+          </Field>
+        )}
+        <TextField id="c-name" label="Name" value={name} onChange={setName} inputRef={firstRef} hint={`e.g. ${CHANNEL_META[type].label} alerts`} />
+        {fields.map(f => {
+          const stored = !!editing && f.secret && editing.config[`${f.key}Set`] === "true"
+          const savedHint = stored ? editing?.config[`${f.key}Hint`] : undefined
+          return (
+            <Field
+              key={f.key} id={`c-${f.key}`} label={f.label}
+              hint={stored ? `Saved${savedHint ? ` for ${savedHint}` : ""}. Leave blank to keep it.${f.hint && !f.plain ? ` ${f.hint}` : ""}` : f.hint}
+            >
+              <Input
+                id={`c-${f.key}`} type={f.secret && !f.plain ? "password" : f.type ?? "text"} autoComplete="off"
+                value={cfg[f.key] ?? ""} onChange={e => setCfg(c => ({ ...c, [f.key]: e.target.value }))}
+                placeholder={stored ? (savedHint ? `${savedHint} (saved — leave blank to keep)` : "•••••••• (saved — leave blank to keep)") : f.placeholder}
+                className={f.type === "number" ? undefined : "font-mono text-xs"}
+              />
+            </Field>
+          )
+        })}
+        {type === "smtp" && (
+          <Field id="c-sec" label="Encryption">
+            <Select id="c-sec" label="Encryption" items={SECURITY_ITEMS} value={security} onChange={setSecurity} />
+          </Field>
+        )}
+        {err && (
+          <Banner tone="danger" title={err}>
+            {/entered again/i.test(err)
+              ? "You changed where this channel sends to. Saved secrets are never reused for a new destination — type the secret again, or put the original host back to leave it blank."
+              : undefined}
+          </Banner>
+        )}
+      </div>
+    </Modal>
   )
 }

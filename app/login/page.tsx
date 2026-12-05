@@ -1,13 +1,13 @@
 "use client"
 
 import { API_BASE } from "@/lib/api"
-import { useState, useEffect, useCallback, Suspense } from "react"
+import { useState, useEffect, useCallback, useRef, Suspense } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
-import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2, Lock, RefreshCw } from "lucide-react"
-import { Alert, AlertDescription } from "@/components/ui/alert"
+import { ArrowRight, Eye, EyeOff, Loader2, Lock, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { Banner } from "@/components/pn/Banner"
+import { Field } from "@/components/pn/Field"
+import { PasswordStrength, defaultPasswordRules, type PasswordRule } from "@/components/interior/password-strength"
 import { BorderBeam } from "@/components/magicui/border-beam"
 
 const GO_API = API_BASE
@@ -17,6 +17,13 @@ interface AuthStatus {
   loggedIn: boolean
   setupRequired?: boolean
 }
+
+/** The server's rule (8+ characters) first; the rest only grade strength. */
+const MIN_PASSWORD = 8
+const SETUP_RULES: PasswordRule[] = [
+  { id: "length", label: `${MIN_PASSWORD} characters or more`, test: v => v.length >= MIN_PASSWORD },
+  ...defaultPasswordRules.filter(r => r.id !== "length"),
+]
 
 // Only follow same-origin paths after login. A raw `next` would allow
 // `javascript:` URLs (XSS in the panel origin) or `//evil.com` (open redirect).
@@ -38,6 +45,8 @@ function LoginForm() {
   const [checking, setChecking] = useState(true)
   const [unreachable, setUnreachable] = useState(false)
   const [showPw,   setShowPw]   = useState(false)
+  const tokenRef = useRef<HTMLInputElement>(null)
+  const userRef = useRef<HTMLInputElement>(null)
 
   const checkStatus = useCallback(() => {
     setChecking(true)
@@ -60,9 +69,21 @@ function LoginForm() {
 
   useEffect(() => { checkStatus() }, [checkStatus])
 
+  // autoFocus replacement: the first field once the form is shown.
+  useEffect(() => {
+    if (checking || unreachable) return
+    ;(setup ? tokenRef : userRef).current?.focus()
+    tokenRef.current?.setAttribute("spellcheck", "false")
+    userRef.current?.setAttribute("spellcheck", "false")
+  }, [checking, unreachable, setup])
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError("")
+    if (setup && password.length < MIN_PASSWORD) {
+      setError(`Password must be at least ${MIN_PASSWORD} characters`)
+      return
+    }
     if (setup && password !== confirm) {
       setError("Passwords do not match")
       return
@@ -132,35 +153,26 @@ function LoginForm() {
 
         {unreachable ? (
           <div className="space-y-4 px-5 pt-4 pb-5">
-            <Alert variant="destructive" role="alert">
-              <AlertCircle />
-              <AlertDescription>Server unreachable. Check that PulseNode is running, then try again.</AlertDescription>
-            </Alert>
+            <Banner tone="danger">Server unreachable. Check that PulseNode is running, then try again.</Banner>
             <Button type="button" size="lg" variant="outline" className="w-full" onClick={checkStatus}>
               <RefreshCw /> Retry
             </Button>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-3 px-5 pt-4 pb-5">
-            {error && (
-              <Alert variant="destructive" role="alert">
-                <AlertCircle />
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
+            {error && <Banner tone="danger">{error}</Banner>}
 
             {setup && (
-              <div className="space-y-1.5">
-                <Label htmlFor="setup-token">Setup token</Label>
-                <Input
+              <div>
+                <Field
                   id="setup-token"
+                  label="Setup token"
                   value={token}
-                  onChange={e => setToken(e.target.value)}
-                  autoFocus
+                  onChange={setToken}
+                  inputRef={tokenRef}
                   autoComplete="off"
-                  spellCheck={false}
                   required
-                  className="font-mono"
+                  className="[&_input]:font-mono"
                 />
                 <p className="text-xs text-muted-foreground">
                   Find it on the server: <code className="font-mono">docker compose logs go-api | grep setup_token</code>
@@ -168,57 +180,54 @@ function LoginForm() {
               </div>
             )}
 
-            <div className="space-y-1.5">
-              <Label htmlFor="username">Username</Label>
-              <Input
-                id="username"
-                value={username}
-                onChange={e => setUsername(e.target.value)}
-                autoFocus={!setup}
-                autoComplete="username"
-                spellCheck={false}
-                required
-              />
-            </div>
+            <Field
+              id="username"
+              label="Username"
+              value={username}
+              onChange={setUsername}
+              inputRef={userRef}
+              autoComplete="username"
+              required
+            />
 
-            <div className="space-y-1.5">
-              <Label htmlFor="password">Password</Label>
+            <div>
               <div className="relative">
-                <Input
+                <Field
                   id="password"
+                  label="Password"
                   type={showPw ? "text" : "password"}
                   value={password}
-                  onChange={e => setPassword(e.target.value)}
+                  onChange={setPassword}
                   autoComplete={setup ? "new-password" : "current-password"}
-                  minLength={setup ? 8 : undefined}
+                  validate={setup ? v => (v.length < MIN_PASSWORD ? `At least ${MIN_PASSWORD} characters` : null) : undefined}
                   required
-                  className="pr-10"
+                  className="[&_input]:pr-10"
                 />
+                {/* Sits inside the 40px input box, which starts 20px down (room for the raised label). */}
                 <Button
                   type="button" variant="ghost" size="icon-sm"
                   onClick={() => setShowPw(v => !v)}
                   aria-label={showPw ? "Hide password" : "Show password"}
                   aria-pressed={showPw}
-                  className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground"
+                  className="absolute top-6 right-1 text-muted-foreground"
                 >
                   {showPw ? <EyeOff /> : <Eye />}
                 </Button>
               </div>
-              {setup && <p className="text-xs text-muted-foreground">At least 8 characters.</p>}
+              {setup && <PasswordStrength value={password} rules={SETUP_RULES} />}
             </div>
 
             {setup && (
-              <div className="space-y-1.5">
-                <Label htmlFor="confirm">Confirm password</Label>
-                <Input
-                  id="confirm"
-                  type={showPw ? "text" : "password"}
-                  value={confirm}
-                  onChange={e => setConfirm(e.target.value)}
-                  autoComplete="new-password"
-                  required
-                />
-              </div>
+              <Field
+                id="confirm"
+                label="Confirm password"
+                type={showPw ? "text" : "password"}
+                value={confirm}
+                onChange={setConfirm}
+                autoComplete="new-password"
+                validate={v => (v && v !== password ? "Passwords do not match" : null)}
+                required
+              />
             )}
 
             <Button type="submit" size="lg" className="mt-1 w-full" disabled={loading}>

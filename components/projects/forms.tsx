@@ -1,19 +1,22 @@
 "use client"
 
-import type { ReactNode } from "react"
-import { Label } from "@/components/ui/label"
+import { NumberField } from "@/components/pn/NumberField"
 import { cn } from "@/lib/utils"
 
-/** Label + control + helper text. `htmlFor` must match the control's id. */
-export function FormField({
-  label, htmlFor, hint, children, className,
-}: { label: string; htmlFor: string; hint?: ReactNode; children: ReactNode; className?: string }) {
+const PORT_MIN = 1
+const PORT_MAX = 65535
+
+/** Port field: the shared typed `NumberField`, limited to 1–65535. Lines up with `pn/Field`. */
+export function PortField({ id, label, value, onChange }: {
+  id: string
+  label: string
+  value: string
+  onChange: (value: string) => void
+}) {
+  const n = parseInt(value, 10)
   return (
-    <div className={cn("space-y-1.5", className)}>
-      <Label htmlFor={htmlFor}>{label}</Label>
-      {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-    </div>
+    <NumberField id={id} label={label} mono min={PORT_MIN} max={PORT_MAX}
+      value={Number.isFinite(n) ? n : null} onChange={v => onChange(String(v))} />
   )
 }
 

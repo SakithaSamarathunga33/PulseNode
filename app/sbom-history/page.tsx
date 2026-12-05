@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from "react"
 import { toast } from "sonner"
-import { FileCode2, Package, Layers, ScrollText, AlertCircle, CircleSlash, Download, PieChart as PieIcon } from "lucide-react"
+import { FileCode2, Package, Layers, ScrollText, CircleSlash, Download, PieChart as PieIcon } from "lucide-react"
 import { nodeApi } from "@/lib/api"
 import type { SBOM } from "@/lib/types"
 import { useSlashFocus } from "@/lib/use-slash-focus"
@@ -10,12 +10,11 @@ import { PageHeader, PageBody } from "@/components/pn/PageHeader"
 import { SearchInput } from "@/components/pn/SearchInput"
 import { EmptyState } from "@/components/pn/EmptyState"
 import { SummaryStrip } from "@/components/pn/SummaryStrip"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Card } from "@/components/ui/card"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Banner } from "@/components/pn/Banner"
+import { Select } from "@/components/pn/Select"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
+import { SortableTable, type SortableColumn } from "@/components/interior/sortable-table"
 import { Truncate } from "@/components/pn/Truncate"
 import { PieChart } from "@/components/charts/pie-chart"
 import { PieSlice } from "@/components/charts/pie-slice"
@@ -30,7 +29,12 @@ const ECOSYSTEMS = [
 ] as const
 
 type EcoKey = (typeof ECOSYSTEMS)[number]["key"]
-const FILTERS = [{ value: "all", label: "All ecosystems" }, ...ECOSYSTEMS.map(e => ({ value: e.key, label: e.label }))]
+const FILTERS: { value: "all" | EcoKey; label: string }[] = [{ value: "all", label: "All ecosystems" }, ...ECOSYSTEMS.map(e => ({ value: e.key, label: e.label }))]
+
+/** Reserved placeholder while a section loads (interior skeleton-swap). */
+function Loading({ height }: { height: number }) {
+  return <SkeletonSwap ready={false} reserve={height} lines={Math.max(1, Math.floor(height / 28))} lineHeight={28}>{null}</SkeletonSwap>
+}
 
 function EcosystemBar({ eco }: { eco: SBOM["ecosystem"] }) {
   const total = eco.go + eco.npm + eco.deb + eco.other || 1
@@ -135,6 +139,29 @@ export default function SBOMHistoryPage() {
 
   const loading = list === null
 
+  const columns: SortableColumn<SBOM>[] = [
+    {
+      id: "image", header: "Image", width: "minmax(0,1.6fr)", value: s => s.image,
+      cell: s => (
+        <span className="flex min-w-0 flex-col">
+          <Truncate mono text={s.image} className="text-ui font-medium" />
+          <span className="truncate text-xs font-normal text-muted-foreground">Generated {s.generated} · <span className="font-mono">{s.format}</span></span>
+        </span>
+      ),
+    },
+    { id: "packages", header: "Packages", width: "104px", align: "end", numeric: true, value: s => s.packages, cell: s => <span className="font-mono font-semibold text-foreground">{s.packages.toLocaleString()}</span> },
+    { id: "licenses", header: "Licenses", width: "96px", align: "end", numeric: true, value: s => s.licenses, cell: s => <span className="font-mono">{s.licenses.toLocaleString()}</span> },
+    { id: "ecosystems", header: "Ecosystems", width: "minmax(0,1.2fr)", sortable: false, cell: s => <EcosystemBar eco={s.ecosystem} /> },
+    {
+      id: "actions", header: "Actions", width: "168px", align: "end", sortable: false,
+      cell: s => (
+        <Button variant="outline" size="sm" onClick={() => download(s)}>
+          <Download className="size-3.5" />Export summary
+        </Button>
+      ),
+    },
+  ]
+
   return (
     <>
       <PageHeader
@@ -149,25 +176,18 @@ export default function SBOMHistoryPage() {
       />
       <PageBody>
         {error && (
-          <Alert variant="destructive">
-            <AlertCircle />
-            <AlertTitle>Could not load SBOMs</AlertTitle>
-            <AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              {error}
-              <Button variant="outline" size="xs" onClick={load}>Retry</Button>
-            </AlertDescription>
-          </Alert>
+          <Banner tone="danger" title="Could not load SBOMs" action={<Button variant="outline" size="xs" onClick={load}>Retry</Button>}>
+            {error}
+          </Banner>
         )}
         {syft === false && (
-          <Alert>
-            <CircleSlash />
-            <AlertTitle>SBOM generator not installed</AlertTitle>
-            <AlertDescription>This PulseNode image has no Syft, so SBOMs cannot be generated. Update PulseNode to get it. Package counts are never estimated.</AlertDescription>
-          </Alert>
+          <Banner tone="warning" icon={CircleSlash} title="SBOM generator not installed">
+            This PulseNode image has no Syft, so SBOMs cannot be generated. Update PulseNode to get it. Package counts are never estimated.
+          </Banner>
         )}
 
         {loading ? (
-          <Skeleton className="h-[112px] rounded-xl" />
+          <Loading height={112} />
         ) : (
           <SummaryStrip
             items={[
@@ -186,6 +206,7 @@ export default function SBOMHistoryPage() {
             <h2 id="sb-table" className="mr-auto text-lg font-semibold">Images</h2>
             <div className="relative w-full max-w-[300px]">
               <SearchInput
+                shortcut="/"
                 ref={searchRef}
                 className="max-w-none"
                 value={search}
@@ -193,56 +214,28 @@ export default function SBOMHistoryPage() {
                 placeholder="Search image"
                 aria-label="Search images"
               />
-              <kbd className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border bg-muted px-1.5 font-mono text-2xs text-muted-foreground sm:block">/</kbd>
             </div>
-            <Select value={eco} onValueChange={v => setEco(v as "all" | EcoKey)} items={FILTERS}>
-              <SelectTrigger aria-label="Ecosystem" className="w-[170px]"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {FILTERS.map(f => <SelectItem key={f.value} value={f.value}>{f.label}</SelectItem>)}
-              </SelectContent>
-            </Select>
+            <Select label="Ecosystem" items={FILTERS} value={eco} onChange={setEco} className="w-[170px]" />
           </div>
 
           {loading ? (
-            <Skeleton className="h-48 rounded-xl" />
+            <Loading height={192} />
           ) : sboms.length === 0 ? (
             <EmptyState icon={FileCode2} title="No SBOMs yet" description="SBOMs appear here once generated for an image." />
           ) : shown.length === 0 ? (
             <EmptyState icon={FileCode2} title="No SBOMs match the current filters" description="Try a different image name or ecosystem." />
           ) : (
-            <Card className="gap-0 overflow-hidden py-0">
-              <div className="overflow-x-auto">
-                <Table className="min-w-[860px]">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Image</TableHead>
-                      <TableHead className="text-right">Packages</TableHead>
-                      <TableHead className="text-right">Licenses</TableHead>
-                      <TableHead className="w-[32%]">Ecosystems</TableHead>
-                      <TableHead className="text-right"><span className="sr-only">Actions</span></TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {shown.map(s => (
-                      <TableRow key={s.image}>
-                        <TableCell className="max-w-[340px]">
-                          <Truncate mono text={s.image} className="text-ui font-medium" />
-                          <p className="text-xs text-muted-foreground">Generated {s.generated} · <span className="font-mono">{s.format}</span></p>
-                        </TableCell>
-                        <TableCell className="text-right font-mono font-semibold tabular-nums">{s.packages.toLocaleString()}</TableCell>
-                        <TableCell className="text-right font-mono tabular-nums text-muted-foreground">{s.licenses.toLocaleString()}</TableCell>
-                        <TableCell><EcosystemBar eco={s.ecosystem} /></TableCell>
-                        <TableCell className="text-right">
-                          <Button variant="outline" size="sm" onClick={() => download(s)}>
-                            <Download className="size-3.5" />Export summary
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            </Card>
+            <div className="overflow-x-auto">
+              <SortableTable
+                label="SBOMs"
+                rows={shown}
+                columns={columns}
+                getRowId={s => s.image}
+                getRowLabel={s => s.image}
+                rowHeight={64}
+                className="min-w-[860px]"
+              />
+            </div>
           )}
         </section>
       </PageBody>

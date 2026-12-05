@@ -2,11 +2,11 @@
 
 import { useTimeouts } from "@/lib/use-timeouts"
 import { useEffect, useState } from "react"
-import { Check, ChevronRight, Copy, PlugZap, Table2, X } from "lucide-react"
+import { Check, Copy, PlugZap, Table2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Select } from "@/components/pn/Select"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
+import { SortableTable, type SortableColumn } from "@/components/interior/sortable-table"
 import { SearchInput } from "@/components/pn/SearchInput"
 import { Pill } from "@/components/dashboard/Pill"
 import { nodeApi, API_BASE } from "@/lib/api"
@@ -58,8 +58,8 @@ function ConnectionStringPanel({ dbName, database }: { dbName: string; database?
       <h3 id={`conn-${dbName}`} className="flex items-center gap-2 text-sm font-semibold">
         <PlugZap className="size-4 text-[var(--hue)]" /> Connection string
       </h3>
+      <SkeletonSwap ready={!loading} lines={1} lineHeight={32} barHeight={28} label="Connection string">
       <div className="flex items-center gap-2">
-        {loading && <Skeleton className="h-8 w-full" />}
         {!loading && uri && (
           <>
             <div className="min-w-0 flex-1 overflow-x-auto rounded-md border bg-muted/40">
@@ -79,9 +79,18 @@ function ConnectionStringPanel({ dbName, database }: { dbName: string; database?
         )}
         {!loading && !uri && <span className="text-sm text-danger">Could not build connection string.</span>}
       </div>
+      </SkeletonSwap>
     </section>
   )
 }
+
+type TableRowData = { name: string; rows: number; totalSize?: string; indexSize?: string }
+type SlowRow = { key: string; query: string; duration: number }
+
+const SLOW_COLUMNS: SortableColumn<SlowRow>[] = [
+  { id: "query", header: "Query", value: q => q.query, cell: q => <Truncate mono text={q.query} className="text-xs" /> },
+  { id: "duration", header: "Duration", width: "96px", align: "end", numeric: true, value: q => q.duration, cell: q => <span className="font-mono text-xs">{q.duration}ms</span> },
+]
 
 /** Overview tab: browse all tables (click to view data), connection string and slow queries. */
 export function TablesPanel({ db }: { db: Database }) {
@@ -124,6 +133,24 @@ export function TablesPanel({ db }: { db: Database }) {
     return { ...t, totalSize: pyRow?.totalSize, indexSize: pyRow?.indexSize }
   })
 
+  const tableColumns: SortableColumn<TableRowData>[] = [
+    {
+      id: "name", header: "Name", value: t => t.name,
+      cell: t => (
+        <button
+          type="button"
+          onClick={() => setOpenTable(t.name)}
+          title={`View data · SELECT * FROM ${t.name} LIMIT 100`}
+          className="block max-w-full truncate rounded-sm text-left font-mono text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          {t.name}
+        </button>
+      ),
+    },
+    { id: "rows", header: "Rows", width: "96px", align: "end", numeric: true, value: t => t.rows, cell: t => <span className="font-mono text-xs">{t.rows.toLocaleString()}</span> },
+    { id: "size", header: "Size", width: "96px", align: "end", sortable: false, value: t => t.totalSize ?? "-", cell: t => <span className="font-mono text-xs">{t.totalSize ?? "-"}</span> },
+  ]
+
   const needle = filter.trim().toLowerCase()
   const visibleTables = needle
     ? displayTables.filter(t => t.name.toLowerCase().includes(needle))
@@ -139,15 +166,12 @@ export function TablesPanel({ db }: { db: Database }) {
           </h3>
           {dbs.length > 1 && (
             <Select
+              label="Database"
+              className="min-w-32"
               value={selectedDb}
-              onValueChange={v => setSelectedDb(v as string)}
+              onChange={setSelectedDb}
               items={dbs.map(d => ({ value: d, label: d }))}
-            >
-              <SelectTrigger aria-label="Database" className="min-w-[120px]"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {dbs.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}
-              </SelectContent>
-            </Select>
+            />
           )}
         </div>
         {!loading && displayTables.length > 0 && (
@@ -160,44 +184,16 @@ export function TablesPanel({ db }: { db: Database }) {
           />
         )}
 
-        {loading && (
-          <div className="space-y-2">
-            {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-8 w-full" />)}
-          </div>
-        )}
-
+        <SkeletonSwap ready={!loading} lines={4} lineHeight={40} barHeight={32} className="h-auto!" label="Tables">
         {!loading && visibleTables.length > 0 && (
-          <div className="max-h-80 overflow-auto rounded-lg border bg-card">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead className="text-right">Rows</TableHead>
-                  <TableHead className="hidden text-right sm:table-cell">Size</TableHead>
-                  <TableHead className="w-8"><span className="sr-only">Open</span></TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {visibleTables.map(t => (
-                  <TableRow key={t.name} className="cursor-pointer" onClick={() => setOpenTable(t.name)}>
-                    <TableCell className="max-w-[260px]">
-                      <button
-                        type="button"
-                        onClick={e => { e.stopPropagation(); setOpenTable(t.name) }}
-                        title={`View data · SELECT * FROM ${t.name} LIMIT 100`}
-                        className="block max-w-full truncate rounded-sm text-left font-mono text-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-                      >
-                        {t.name}
-                      </button>
-                    </TableCell>
-                    <TableCell className="text-right font-mono text-xs tabular-nums">{t.rows.toLocaleString()}</TableCell>
-                    <TableCell className="hidden text-right font-mono text-xs tabular-nums text-muted-foreground sm:table-cell">{t.totalSize ?? "-"}</TableCell>
-                    <TableCell><ChevronRight className="size-3.5 text-muted-foreground" aria-hidden /></TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+          <SortableTable
+            label={`Tables in ${selectedDb || db.name}`}
+            rows={visibleTables}
+            columns={tableColumns}
+            getRowId={t => t.name}
+            rowHeight={36}
+            maxHeight={320}
+          />
         )}
 
         {!loading && displayTables.length > 0 && visibleTables.length === 0 && (
@@ -209,6 +205,7 @@ export function TablesPanel({ db }: { db: Database }) {
             {db.engine === "redis" ? "Redis has no tables." : "No tables found in this database."}
           </p>
         )}
+        </SkeletonSwap>
       </section>
 
       <div className="min-w-0 space-y-5">
@@ -221,26 +218,14 @@ export function TablesPanel({ db }: { db: Database }) {
               : <span className="text-xs tabular-nums text-muted-foreground">0 flagged</span>}
           </div>
           {db.slowQueries && db.slowQueries.length > 0 ? (
-            <div className="max-h-40 overflow-auto rounded-lg border bg-card">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Query</TableHead>
-                    <TableHead className="text-right">Duration</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {db.slowQueries.map((query, i) => (
-                    <TableRow key={`${query.timestamp}-${i}`}>
-                      <TableCell className="max-w-[220px] text-xs">
-                        <Truncate mono text={query.query} />
-                      </TableCell>
-                      <TableCell className="text-right font-mono text-xs tabular-nums text-muted-foreground">{query.duration}ms</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+            <SortableTable
+              label={`Slow queries on ${db.name}`}
+              rows={db.slowQueries.map((q, i) => ({ key: `${q.timestamp}-${i}`, query: q.query, duration: q.duration }))}
+              columns={SLOW_COLUMNS}
+              getRowId={q => q.key}
+              rowHeight={36}
+              maxHeight={160}
+            />
           ) : (
             <p className="text-sm text-muted-foreground">No slow queries reported.</p>
           )}

@@ -1,6 +1,6 @@
 "use client"
 
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { Tip } from "@/components/pn/Tip"
 import { cn } from "@/lib/utils"
 
 /**
@@ -17,22 +17,17 @@ export function Truncate({ text, tip, className, mono }: {
 }) {
   if (!text) return <span className={cn("text-muted-foreground", className)}>—</span>
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            tabIndex={0}
-            className={cn(
-              "block min-w-0 truncate rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-              mono && "font-mono",
-              className,
-            )}
-          />
-        }
+    <Tip content={tip ?? text} className={cn("max-w-sm break-all", mono && "font-mono")}>
+      <span
+        tabIndex={0}
+        className={cn(
+          "block min-w-0 truncate rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+          mono && "font-mono",
+          className,
+        )}
       >
         {text}
-      </TooltipTrigger>
-      <TooltipContent className={cn("max-w-sm break-all", mono && "font-mono")}>{tip ?? text}</TooltipContent>
-    </Tooltip>
+      </span>
+    </Tip>
   )
 }

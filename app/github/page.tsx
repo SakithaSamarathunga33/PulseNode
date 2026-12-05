@@ -2,7 +2,7 @@
 
 import { API_BASE } from "@/lib/api"
 import { useState, useEffect, useCallback } from "react"
-import { Key, KeyRound, Unlink, ExternalLink, ChevronRight, Webhook, GitBranch, Loader2, Check, Clock, Eye, EyeOff, AlertCircle, RefreshCw, Zap } from "lucide-react"
+import { Key, KeyRound, Unlink, ExternalLink, ChevronRight, Webhook, GitBranch, Loader2, Check, Clock, Eye, EyeOff, RefreshCw, Zap } from "lucide-react"
 import { GitHubDark } from "developer-icons"
 import Link from "next/link"
 import { toast } from "sonner"
@@ -11,12 +11,12 @@ import { ConfirmDialog } from "@/components/pn/ConfirmDialog"
 import { Segmented } from "@/components/pn/Segmented"
 import { CopyField } from "@/components/github/SecretField"
 import { Pill } from "@/components/dashboard/Pill"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Banner } from "@/components/pn/Banner"
+import { Field } from "@/components/pn/Field"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
+import { useAccordion } from "@/components/interior/accordion"
 import { useTimeouts } from "@/lib/use-timeouts"
 import { Panel } from "@/components/pn/Panel"
 
@@ -31,6 +31,8 @@ const OAUTH_STEPS = [
   "Paste the Client ID and Client Secret and save.",
   "Click “Continue with GitHub” and approve access for your organizations.",
 ]
+
+const OAUTH_PANEL = [{ id: "oauth" }]
 
 export default function GitHubPage() {
   const [account, setAccount]             = useState<Account | null>(null)
@@ -52,6 +54,8 @@ export default function GitHubPage() {
   const [webhookSecret, setWebhookSecret] = useState("")
   const [confirmDisconnect, setConfirmDisconnect] = useState(false)
   const [showPat, setShowPat]             = useState(false)
+  // interior `accordion` (useAccordion): the OAuth settings fold, closed by default.
+  const oauthAcc = useAccordion({ items: OAUTH_PANEL })
 
   const fetchAccount = useCallback(async () => {
     try {
@@ -148,8 +152,14 @@ export default function GitHubPage() {
       <>
         <PageHeader icon={GitBranch} title="GitHub" description={DESC} />
         <PageBody>
-          <Skeleton className="h-40 w-full rounded-xl" />
-          <Skeleton className="h-64 w-full rounded-xl" />
+          <SkeletonSwap
+            ready={false}
+            label="GitHub connection"
+            reserve={432}
+            skeleton={<div className="space-y-4"><div className="h-40 rounded-xl bg-muted" /><div className="h-64 rounded-xl bg-muted" /></div>}
+          >
+            {null}
+          </SkeletonSwap>
         </PageBody>
       </>
     )
@@ -166,16 +176,17 @@ export default function GitHubPage() {
       <PageHeader icon={GitBranch} title="GitHub" description={DESC} />
       <PageBody>
         {loadError && (
-          <Alert variant="destructive">
-            <AlertCircle />
-            <AlertTitle>Could not load the GitHub connection</AlertTitle>
-            <AlertDescription className="flex flex-wrap items-center gap-3">
-              The request to the PulseNode API failed, so the account state below may be wrong.
+          <Banner
+            tone="danger"
+            title="Could not load the GitHub connection"
+            action={
               <Button variant="outline" size="sm" onClick={() => { setLoadError(false); fetchAccount(); fetchOAuthSettings() }}>
                 <RefreshCw className="size-3.5" />Retry
               </Button>
-            </AlertDescription>
-          </Alert>
+            }
+          >
+            The request to the PulseNode API failed, so the account state below may be wrong.
+          </Banner>
         )}
 
         {/* Connection: same card in both states, the header pill carries the status */}
@@ -263,7 +274,7 @@ export default function GitHubPage() {
                     </p>
                   </div>
                   <div className="space-y-1.5">
-                    <Label htmlFor="pat">Token</Label>
+                    <label htmlFor="pat" className="text-sm leading-none font-medium">Token</label>
                     <div className="flex gap-2">
                       <Input
                         id="pat"
@@ -320,18 +331,18 @@ export default function GitHubPage() {
         </Panel>
 
         {/* OAuth App Settings */}
-        <Collapsible>
-          <Panel role="region" aria-labelledby="gh-oauth" className="rounded-xl">
+        <Panel role="region" aria-labelledby="gh-oauth" className="rounded-xl">
             <h2>
-              <CollapsibleTrigger className="group flex w-full flex-wrap items-center gap-2 rounded-xl px-4 py-3 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-                <ChevronRight className="size-4 text-muted-foreground transition-transform group-data-[panel-open]:rotate-90" aria-hidden />
+              <button {...oauthAcc.headerProps("oauth")} className="group flex w-full flex-wrap items-center gap-2 rounded-xl px-4 py-3 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+                <ChevronRight className="size-4 text-muted-foreground transition-transform group-aria-expanded:rotate-90" aria-hidden />
                 <KeyRound className="size-4 text-[var(--hue)]" strokeWidth={1.75} aria-hidden />
                 <span id="gh-oauth" className="flex-1 text-sm font-semibold">OAuth settings</span>
                 {oauthSettings?.configured ? <Pill tone="ok" dot>Configured</Pill> : <Pill dot>Not configured</Pill>}
                 <span className="text-xs text-muted-foreground">Advanced</span>
-              </CollapsibleTrigger>
+              </button>
             </h2>
-            <CollapsibleContent>
+            {oauthAcc.isOpen("oauth") && (
+            <div {...oauthAcc.panelProps("oauth")}>
               <div className="grid gap-6 border-t p-4 md:grid-cols-2">
                 <div className="space-y-3">
                   <p className="text-ui text-muted-foreground">
@@ -341,25 +352,16 @@ export default function GitHubPage() {
                     and set its callback URL to:
                   </p>
                   <CopyField id="oauth-callback" label="Callback URL" value={callbackUrl} />
-                  <div className="space-y-1.5">
-                    <Label htmlFor="client-id">Client ID</Label>
-                    <Input id="client-id" placeholder="Iv1.xxxxxxxxxxxx" spellCheck={false} value={clientId} onChange={e => setClientId(e.target.value)} className="font-mono" />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="client-secret">
-                      Client Secret{oauthSettings?.hasSecret && <span className="ml-1.5 font-normal text-muted-foreground">(already set)</span>}
-                    </Label>
-                    <Input
-                      id="client-secret"
-                      type="password"
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder={oauthSettings?.hasSecret ? "Leave blank to keep the current secret" : "Paste client secret"}
-                      value={clientSecret}
-                      onChange={e => setClientSecret(e.target.value)}
-                      className="font-mono"
-                    />
-                  </div>
+                  <Field id="client-id" label="Client ID" hint="e.g. Iv1.xxxxxxxxxxxx" autoComplete="off" value={clientId} onChange={setClientId} />
+                  <Field
+                    id="client-secret"
+                    type="password"
+                    autoComplete="off"
+                    label={oauthSettings?.hasSecret ? "Client Secret (already set)" : "Client Secret"}
+                    hint={oauthSettings?.hasSecret ? "Leave blank to keep the current secret" : "Paste client secret"}
+                    value={clientSecret}
+                    onChange={setClientSecret}
+                  />
                   <Button variant="outline" onClick={saveOAuthSettings} disabled={oauthSaving || !oauthDirty}>
                     {oauthSaving ? <Loader2 className="animate-spin" /> : oauthSaved ? <Check /> : null}
                     {oauthSaved ? "Saved" : oauthSaving ? "Saving…" : "Save settings"}
@@ -377,9 +379,9 @@ export default function GitHubPage() {
                   </ol>
                 </div>
               </div>
-            </CollapsibleContent>
-          </Panel>
-        </Collapsible>
+            </div>
+            )}
+        </Panel>
       </PageBody>
 
       <ConfirmDialog

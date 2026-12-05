@@ -1,6 +1,8 @@
 "use client"
 
 import * as React from "react"
+import { createPortal } from "react-dom"
+import { motion } from "motion/react"
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
 import { cva, type VariantProps } from "class-variance-authority"
@@ -10,19 +12,8 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet"
-import { Skeleton } from "@/components/ui/skeleton"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
+import { useDrawer } from "@/components/interior/drawer"
+import { Tip } from "@/components/pn/Tip"
 import { PanelLeftIcon } from "lucide-react"
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state"
@@ -181,27 +172,9 @@ function Sidebar({
 
   if (isMobile) {
     return (
-      <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
-        <SheetContent
-          dir={dir}
-          data-sidebar="sidebar"
-          data-slot="sidebar"
-          data-mobile="true"
-          className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
-          style={
-            {
-              "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
-            } as React.CSSProperties
-          }
-          side={side}
-        >
-          <SheetHeader className="sr-only">
-            <SheetTitle>Sidebar</SheetTitle>
-            <SheetDescription>Displays the mobile sidebar.</SheetDescription>
-          </SheetHeader>
-          <div className="flex h-full w-full flex-col">{children}</div>
-        </SheetContent>
-      </Sheet>
+      <SidebarMobile open={openMobile} onOpenChange={setOpenMobile} side={side} dir={dir}>
+        {children}
+      </SidebarMobile>
     )
   }
 
@@ -248,6 +221,69 @@ function Sidebar({
         </div>
       </div>
     </div>
+  )
+}
+
+const SIDEBAR_WIDTH_MOBILE_PX = 288 // = SIDEBAR_WIDTH_MOBILE, the drawer needs pixels
+
+/** Phone sidebar: an interior drawer (focus trap, Escape, scrim click, focus return). */
+function SidebarMobile({
+  open,
+  onOpenChange,
+  side,
+  dir,
+  children,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  side: "left" | "right"
+  dir?: string
+  children: React.ReactNode
+}) {
+  const drawer = useDrawer({ open, onOpenChange, side, width: SIDEBAR_WIDTH_MOBILE_PX })
+  const [host, setHost] = React.useState<HTMLElement | null>(null)
+  React.useEffect(() => setHost(document.body), [])
+  if (!host) return null
+  return createPortal(
+    <div
+      ref={drawer.rootRef}
+      className={cn("fixed inset-0 z-50 overflow-hidden", !open && "pointer-events-none")}
+    >
+      <motion.div
+        aria-hidden
+        style={{ opacity: drawer.veil }}
+        onClick={drawer.close}
+        className="absolute inset-0 bg-background/70 backdrop-blur-sm"
+      />
+      <motion.div
+        ref={drawer.panelRef}
+        inert={!open}
+        aria-label="Sidebar"
+        dir={dir}
+        data-sidebar="sidebar"
+        data-slot="sidebar"
+        data-mobile="true"
+        style={{ x: drawer.x, width: SIDEBAR_WIDTH_MOBILE_PX, maxWidth: "calc(100% - 40px)" }}
+        className={cn(
+          "absolute inset-y-0 flex flex-col bg-sidebar text-sidebar-foreground shadow-pop outline-none",
+          side === "right" ? "right-0 border-l" : "left-0 border-r"
+        )}
+        {...drawer.panelProps}
+      >
+        <div
+          className="flex h-full w-full flex-col"
+          style={
+            {
+              "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
+              "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
+            } as React.CSSProperties
+          }
+        >
+          {children}
+        </div>
+      </motion.div>
+    </div>,
+    host
   )
 }
 
@@ -507,7 +543,7 @@ function SidebarMenuButton({
 }: useRender.ComponentProps<"button"> &
   React.ComponentProps<"button"> & {
     isActive?: boolean
-    tooltip?: string | React.ComponentProps<typeof TooltipContent>
+    tooltip?: string | { children?: React.ReactNode }
   } & VariantProps<typeof sidebarMenuButtonVariants>) {
   const { isMobile, state } = useSidebar()
   const comp = useRender({
@@ -518,7 +554,7 @@ function SidebarMenuButton({
       },
       props
     ),
-    render: !tooltip ? render : <TooltipTrigger render={render} />,
+    render,
     state: {
       slot: "sidebar-menu-button",
       sidebar: "menu-button",
@@ -531,22 +567,14 @@ function SidebarMenuButton({
     return comp
   }
 
-  if (typeof tooltip === "string") {
-    tooltip = {
-      children: tooltip,
-    }
-  }
-
   return (
-    <Tooltip>
+    <Tip
+      content={typeof tooltip === "string" ? tooltip : tooltip.children}
+      side="right"
+      disabled={state !== "collapsed" || isMobile}
+    >
       {comp}
-      <TooltipContent
-        side="right"
-        align="center"
-        hidden={state !== "collapsed" || isMobile}
-        {...tooltip}
-      />
-    </Tooltip>
+    </Tip>
   )
 }
 
@@ -617,13 +645,13 @@ function SidebarMenuSkeleton({
       {...props}
     >
       {showIcon && (
-        <Skeleton
-          className="size-4 rounded-md"
+        <div
+          className="size-4 animate-pulse rounded-md bg-muted"
           data-sidebar="menu-skeleton-icon"
         />
       )}
-      <Skeleton
-        className="h-4 max-w-(--skeleton-width) flex-1"
+      <div
+        className="h-4 max-w-(--skeleton-width) flex-1 animate-pulse rounded-md bg-muted"
         data-sidebar="menu-skeleton-text"
         style={
           {

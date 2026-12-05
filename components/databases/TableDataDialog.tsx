@@ -1,11 +1,11 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { ChevronLeft, ChevronRight, Download, Table2, XCircle } from "lucide-react"
-import { Alert, AlertDescription } from "@/components/ui/alert"
+import { ChevronLeft, ChevronRight, Download, Table2 } from "lucide-react"
+import { Modal } from "@/components/interior/modal"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Banner } from "@/components/pn/Banner"
 import { nodeApi } from "@/lib/api"
 import type { Database, DbQueryResult } from "@/lib/types"
 import { ResultTable } from "@/components/dashboard/DatabaseQueryEditor"
@@ -61,56 +61,33 @@ export function TableDataDialog({ db, database, table, onClose }: {
   const goNext = () => setPage(p => p + 1)
   const goPrev = () => setPage(p => Math.max(0, p - 1))
 
+  const canExport = !!result && result.columns.length > 0
+
   return (
-    <Dialog open onOpenChange={open => { if (!open) onClose() }}>
-      <DialogContent className="flex max-h-[90vh] flex-col gap-3 sm:max-w-[92vw]">
-        <DialogHeader className="pr-10">
-          <DialogTitle className="flex items-center gap-2">
-            <Table2 className="size-4 shrink-0 text-[var(--hue,var(--primary))]" />
-            <Truncate mono text={table} />
-          </DialogTitle>
-          <DialogDescription className="flex flex-wrap items-center gap-2">
-            <Truncate text={`${database ? `${database} · ` : ""}${db.name}`} className="max-w-full" />
-            {result && (
-              <span className="font-mono text-xs tabular-nums">
-                {result.rowCount} row{result.rowCount !== 1 ? "s" : ""} · {result.columns.length} col{result.columns.length !== 1 ? "s" : ""} · {result.durationMs}ms
-              </span>
-            )}
-            {result && result.columns.length > 0 && (
-              <Button size="xs" variant="outline" className="ml-auto" onClick={() => exportResultCsv(result, table)}>
-                <Download /> Export CSV
-              </Button>
-            )}
-          </DialogDescription>
-        </DialogHeader>
-
-        {/* Body — scrolls both axes inside the dialog */}
-        <div className="min-h-[10rem] min-w-0 overflow-hidden rounded-lg border">
-          {loading && (
-            <div className="space-y-2 p-4">
-              {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-6 w-full" />)}
-            </div>
+    <Modal
+      open
+      onClose={onClose}
+      maxWidth={1600}
+      maxHeight="90vh"
+      title={
+        <span className="flex items-center gap-2">
+          <Table2 className="size-4 shrink-0 text-[var(--hue,var(--primary))]" />
+          <Truncate mono text={table} />
+        </span>
+      }
+      description={
+        <span className="flex flex-wrap items-center gap-2">
+          <Truncate text={`${database ? `${database} · ` : ""}${db.name}`} className="max-w-full" />
+          {result && (
+            <span className="font-mono text-xs tabular-nums">
+              {result.rowCount} row{result.rowCount !== 1 ? "s" : ""} · {result.columns.length} col{result.columns.length !== 1 ? "s" : ""} · {result.durationMs}ms
+            </span>
           )}
-          {error && !loading && (
-            <div className="p-3">
-              <Alert variant="destructive">
-                <XCircle />
-                <AlertDescription className="break-all font-mono text-xs">{error}</AlertDescription>
-              </Alert>
-            </div>
-          )}
-          {result && !loading && (
-            result.columns.length === 0 ? (
-              <div className="flex h-40 items-center justify-center text-sm text-muted-foreground">No rows to display.</div>
-            ) : (
-              <ResultTable result={result} fullscreen scrollClassName="max-h-[calc(90vh-14rem)]" />
-            )
-          )}
-        </div>
-
-        {/* Pagination footer */}
-        {isPaginatable && !error && (
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        </span>
+      }
+      footer={(canExport || (isPaginatable && !error)) && (
+        <div className="flex w-full flex-wrap items-center justify-between gap-3">
+          {isPaginatable && !error ? (
             <span className="font-mono text-xs tabular-nums text-muted-foreground">
               {loading
                 ? "Loading…"
@@ -118,18 +95,54 @@ export function TableDataDialog({ db, database, table, onClose }: {
                   ? `Rows ${rowStart}–${rowEnd}`
                   : page === 0 ? "No rows" : "No more rows"}
             </span>
-            <div className="flex items-center gap-2">
-              <Button size="sm" variant="outline" onClick={goPrev} disabled={!hasPrevPage || loading} aria-label="Previous page">
-                <ChevronLeft /> Prev
+          ) : <span />}
+          <div className="flex flex-wrap items-center gap-2">
+            {canExport && (
+              <Button size="sm" variant="outline" onClick={() => { if (result) exportResultCsv(result, table) }}>
+                <Download /> Export CSV
               </Button>
-              <span className="min-w-14 text-center text-xs tabular-nums text-muted-foreground">Page {page + 1}</span>
-              <Button size="sm" variant="outline" onClick={goNext} disabled={!hasNextPage || loading} aria-label="Next page">
-                Next <ChevronRight />
-              </Button>
-            </div>
+            )}
+            {isPaginatable && !error && (
+              <>
+                <Button size="sm" variant="outline" onClick={goPrev} disabled={!hasPrevPage || loading} aria-label="Previous page">
+                  <ChevronLeft /> Prev
+                </Button>
+                <span className="min-w-14 text-center text-xs tabular-nums text-muted-foreground">Page {page + 1}</span>
+                <Button size="sm" variant="outline" onClick={goNext} disabled={!hasNextPage || loading} aria-label="Next page">
+                  Next <ChevronRight />
+                </Button>
+              </>
+            )}
           </div>
-        )}
-      </DialogContent>
-    </Dialog>
+        </div>
+      )}
+    >
+      {/* Body — scrolls both axes inside the dialog */}
+      <div className="min-w-0 overflow-hidden rounded-lg border">
+        <SkeletonSwap
+          ready={!loading}
+          label="Table data"
+          className="h-auto! min-h-40"
+          skeleton={
+            <div className="space-y-2 p-4">
+              {Array.from({ length: 6 }, (_, i) => <div key={i} className="h-6 rounded-md bg-muted" />)}
+            </div>
+          }
+        >
+          {error && (
+            <div className="p-3">
+              <Banner tone="danger"><span className="break-all font-mono text-xs">{error}</span></Banner>
+            </div>
+          )}
+          {result && (
+            result.columns.length === 0 ? (
+              <div className="flex h-40 items-center justify-center text-sm text-muted-foreground">No rows to display.</div>
+            ) : (
+              <ResultTable result={result} fullscreen scrollClassName="max-h-[calc(90vh-14rem)]" />
+            )
+          )}
+        </SkeletonSwap>
+      </div>
+    </Modal>
   )
 }

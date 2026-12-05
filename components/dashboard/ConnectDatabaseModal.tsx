@@ -1,13 +1,12 @@
 "use client"
 
 import { useState } from "react"
-import { CheckCircle2, Loader2, XCircle } from "lucide-react"
-import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Loader2 } from "lucide-react"
+import { Modal } from "@/components/interior/modal"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { Banner } from "@/components/pn/Banner"
+import { Field } from "@/components/pn/Field"
 import type { CustomConnection } from "@/lib/types"
 
 type Phase = "input" | "testing" | "tested" | "saving" | "saved" | "error"
@@ -85,79 +84,16 @@ export function ConnectDatabaseModal({
   const masked = connStr.trim().replace(/(:\/\/[^:/@]*:)[^@]*@/, "$1••••••@")
 
   return (
-    <Dialog open disablePointerDismissal onOpenChange={open => { if (!open) onClose() }}>
-      <DialogContent className="max-h-[90vh] gap-4 overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Connect external database</DialogTitle>
-          <DialogDescription>Step {step} of 2 · {step === 1 ? "Connection string" : "Name and test"}</DialogDescription>
-        </DialogHeader>
-
-        {step === 1 && (
-          <div className="space-y-1.5">
-            <Label htmlFor="connect-db-string">Connection string</Label>
-            <Textarea
-              id="connect-db-string"
-              value={connStr}
-              onChange={e => { setConnStr(e.target.value); setPhase("input"); setTestResult(null) }}
-              placeholder={ENGINE_EXAMPLES.postgres}
-              rows={3}
-              spellCheck={false}
-              className="resize-none font-mono text-xs"
-            />
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">Examples:</span>
-              {Object.entries(ENGINE_EXAMPLES).map(([eng, ex]) => (
-                <Button key={eng} type="button" variant="outline" size="xs" onClick={() => setConnStr(ex)}>
-                  {eng}
-                </Button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {step === 2 && (
-          <>
-            <div className="space-y-1.5">
-              <Label htmlFor="connect-db-alias">
-                Display name <span className="font-normal text-muted-foreground">(optional)</span>
-              </Label>
-              <Input
-                id="connect-db-alias"
-                value={alias}
-                onChange={e => setAlias(e.target.value)}
-                placeholder="My Production DB"
-              />
-            </div>
-            <div className="rounded-lg border bg-muted/40 px-3 py-2 font-mono text-xs break-all">{masked}</div>
-          </>
-        )}
-
-        {step === 2 && phase === "tested" && testResult && (
-          <Alert className="border-success/40 bg-success/10 text-success">
-            <CheckCircle2 />
-            <AlertDescription className="text-success">
-              Connected · <span className="font-mono">{testResult.engine} {testResult.version && `v${testResult.version}`}</span> · <span className="font-mono">{testResult.host}:{testResult.port}</span>
-            </AlertDescription>
-          </Alert>
-        )}
-
-        {step === 2 && phase === "error" && (
-          <Alert variant="destructive">
-            <XCircle />
-            <AlertDescription className="break-all font-mono text-xs">{errMsg}</AlertDescription>
-          </Alert>
-        )}
-
-        {phase === "saved" && (
-          <Alert className="border-success/40 bg-success/10 text-success">
-            <CheckCircle2 />
-            <AlertDescription className="text-success">
-              Added to monitoring. The database will appear in the list on next refresh.
-            </AlertDescription>
-          </Alert>
-        )}
-
-        <DialogFooter className="sm:justify-between">
+    <Modal
+      open
+      onClose={onClose}
+      closeOnBackdrop={false}
+      maxWidth={512}
+      maxHeight="90vh"
+      title="Connect external database"
+      description={`Step ${step} of 2 · ${step === 1 ? "Connection string" : "Name and test"}`}
+      footer={
+        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-between">
           <Button
             variant="ghost"
             disabled={busy}
@@ -181,8 +117,54 @@ export function ConnectDatabaseModal({
               </Button>
             )}
           </div>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        {step === 1 && (
+          <div className="space-y-1.5">
+            <label htmlFor="connect-db-string" className="block text-sm font-medium">Connection string</label>
+            <Textarea
+              id="connect-db-string"
+              value={connStr}
+              onChange={e => { setConnStr(e.target.value); setPhase("input"); setTestResult(null) }}
+              placeholder={ENGINE_EXAMPLES.postgres}
+              rows={3}
+              spellCheck={false}
+              className="resize-none font-mono text-xs"
+            />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-muted-foreground">Examples:</span>
+              {Object.entries(ENGINE_EXAMPLES).map(([eng, ex]) => (
+                <Button key={eng} type="button" variant="outline" size="xs" onClick={() => setConnStr(ex)}>
+                  {eng}
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {step === 2 && (
+          <>
+            <Field id="connect-db-alias" label="Display name (optional)" value={alias} onChange={setAlias} hint="For example: My Production DB" />
+            <div className="rounded-lg border bg-muted/40 px-3 py-2 font-mono text-xs break-all">{masked}</div>
+          </>
+        )}
+
+        {step === 2 && phase === "tested" && testResult && (
+          <Banner tone="success" role="status">
+            Connected · <span className="font-mono">{testResult.engine} {testResult.version && `v${testResult.version}`}</span> · <span className="font-mono">{testResult.host}:{testResult.port}</span>
+          </Banner>
+        )}
+
+        {step === 2 && phase === "error" && (
+          <Banner tone="danger"><span className="break-all font-mono text-xs">{errMsg}</span></Banner>
+        )}
+
+        {phase === "saved" && (
+          <Banner tone="success" role="status">Added to monitoring. The database will appear in the list on next refresh.</Banner>
+        )}
+      </div>
+    </Modal>
   )
 }
