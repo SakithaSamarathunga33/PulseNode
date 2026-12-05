@@ -2,8 +2,8 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { nodeApi } from "@/lib/api"
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Skeleton } from "@/components/ui/skeleton"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
+import { Banner } from "@/components/pn/Banner"
 import { LiveBadge } from "@/components/pn/LiveBadge"
 import { ProgressBar } from "@/components/dashboard/ProgressBar"
 import { cn } from "@/lib/utils"
@@ -70,16 +70,17 @@ export function DatabaseMetricsPanel({ db }: { db: Database; onClose?: () => voi
 
       <div className="space-y-3 p-3">
         <ConnectionMeter db={db} />
-        {loading && (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-            {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-[72px] rounded-lg" />)}
-          </div>
-        )}
-        {error && (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
+        {error && <Banner tone="danger">{error}</Banner>}
+        <SkeletonSwap
+          ready={!loading}
+          label="Database metrics"
+          className="h-auto!"
+          skeleton={
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+              {Array.from({ length: 5 }, (_, i) => <div key={i} className="h-[72px] rounded-lg bg-muted" />)}
+            </div>
+          }
+        >
         {metrics && (
           // One hairline-split strip (like SummaryStrip), not a card per metric inside this panel.
           <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-3 lg:grid-cols-5">
@@ -88,6 +89,7 @@ export function DatabaseMetricsPanel({ db }: { db: Database; onClose?: () => voi
             ))}
           </div>
         )}
+        </SkeletonSwap>
       </div>
     </div>
   )

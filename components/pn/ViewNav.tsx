@@ -1,9 +1,11 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 import { useTheme } from "next-themes"
 import GooeyNav from "@/components/reactbits/GooeyNav"
 import { cn } from "@/lib/utils"
+
+const noopSubscribe = () => () => {}
 
 export type ViewOption<T extends string> = { value: T; label: string; icon?: React.ReactNode }
 
@@ -27,6 +29,8 @@ export function ViewNav<T extends string>({
   "aria-label"?: string
 }) {
   const { resolvedTheme } = useTheme()
+  // The theme is only known on the client; render dark first so SSR and hydration match.
+  const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false)
   const [accent, setAccent] = useState<string | undefined>(undefined)
 
   useEffect(() => {
@@ -42,7 +46,7 @@ export function ViewNav<T extends string>({
         items={options.map(o => ({ label: o.label, icon: o.icon }))}
         activeIndex={index}
         onChange={i => onChange(options[i].value)}
-        theme={resolvedTheme === "light" ? "light" : "dark"}
+        theme={mounted && resolvedTheme === "light" ? "light" : "dark"}
         color={accent}
         colors={accent ? [accent] : []}
         size="sm"

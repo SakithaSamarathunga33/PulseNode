@@ -1,12 +1,12 @@
 "use client"
 
-import { Check, ChevronDown, ChevronUp, ChevronsUpDown, Copy } from "lucide-react"
+import { Check, Copy } from "lucide-react"
 import type { DockerImage } from "@/lib/types"
 import {
   Docker, GitHubDark, PostgreSQL, MySQL, MariaDB, Redis, MongoDB, ClickHouse, Elastic,
 } from "developer-icons"
 import { StatusDot } from "@/components/pn/StatusDot"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { SortableTable, type SortableColumn } from "@/components/interior/sortable-table"
 import { cn } from "@/lib/utils"
 import { Truncate } from "@/components/pn/Truncate"
 
@@ -99,62 +99,56 @@ function CopyDigest({ id, copied, onCopy, label }: { id: string; copied: boolean
   )
 }
 
-function SortHead({ label, k, sort, onSort, className }: { label: string; k: SortKey; sort: Sort; onSort: (k: SortKey) => void; className?: string }) {
-  const on = sort.key === k
-  const Icon = !on ? ChevronsUpDown : sort.dir > 0 ? ChevronUp : ChevronDown
-  return (
-    <TableHead aria-sort={on ? (sort.dir > 0 ? "ascending" : "descending") : "none"} className={className}>
-      <button
-        type="button" onClick={() => onSort(k)}
-        className={cn("inline-flex items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-2", on && "text-foreground")}
-      >
-        {label}<Icon className={cn("size-3", !on && "opacity-50")} />
-      </button>
-    </TableHead>
-  )
+type Common = { rows: DockerImage[]; copied: string | null; onCopy: (id: string) => void }
+type Keyed = { img: DockerImage; key: string }
+
+/** Stable row ids (no index, so sorting animates); a repeated id/repo/tag gets a suffix. */
+function keyRows(rows: DockerImage[]): Keyed[] {
+  const seen = new Map<string, number>()
+  return rows.map(img => {
+    const base = `${img.id}-${img.repo}-${img.tag}`
+    const n = seen.get(base) ?? 0
+    seen.set(base, n + 1)
+    return { img, key: n ? `${base}-${n}` : base }
+  })
 }
 
-type Common = { rows: DockerImage[]; copied: string | null; onCopy: (id: string) => void }
-
+/** Desktop table on interior `sortable-table`; the page owns the sort (and its toggle). */
 export function ImageTable({ rows, copied, onCopy, sort, onSort }: Common & { sort: Sort; onSort: (k: SortKey) => void }) {
+  const by = (k: SortKey) => (r: Keyed) => sortValue[k](r.img)
+  const columns: SortableColumn<Keyed>[] = [
+    {
+      id: "repo", header: "Repository", width: "minmax(0,1.4fr)", value: by("repo"),
+      cell: ({ img }) => (
+        <div className="flex min-w-0 items-center gap-2">
+          <RegistryIcon repo={img.repo} />
+          <Truncate mono text={img.repo} className="text-xs" />
+        </div>
+      ),
+    },
+    { id: "tag", header: "Tag", width: "minmax(0,0.8fr)", sortable: false, cell: ({ img }) => <Truncate mono text={img.tag} className="text-xs" /> },
+    {
+      id: "digest", header: "Digest", width: "132px", sortable: false,
+      cell: ({ img }) => <CopyDigest id={img.id} copied={copied === img.id} onCopy={onCopy} label={`Copy digest of ${img.repo}:${img.tag}`} />,
+    },
+    { id: "size", header: "Size", width: "96px", align: "end", numeric: true, value: by("size"), cell: ({ img }) => <span className="font-medium text-foreground">{img.size}</span> },
+    { id: "layers", header: "Layers", width: "80px", align: "end", numeric: true, value: by("layers"), cell: ({ img }) => img.layers },
+    { id: "vulns", header: "Vulnerabilities", width: "168px", value: by("vulns"), cell: ({ img }) => <VulnCell v={img.vulns} /> },
+    { id: "used", header: "Used by", width: "128px", sortable: false, cell: ({ img }) => <UsedBy used={img.used} /> },
+    { id: "created", header: "Created", width: "120px", sortable: false, cell: ({ img }) => img.created },
+  ]
   return (
-    <Table className="min-w-[1000px]">
-      <TableHeader>
-        <TableRow className="hover:bg-transparent">
-          <SortHead label="Repository" k="repo" sort={sort} onSort={onSort} />
-          <TableHead>Tag</TableHead>
-          <TableHead>Digest</TableHead>
-          <SortHead label="Size" k="size" sort={sort} onSort={onSort} className="text-right" />
-          <SortHead label="Layers" k="layers" sort={sort} onSort={onSort} className="text-right" />
-          <SortHead label="Vulnerabilities" k="vulns" sort={sort} onSort={onSort} />
-          <TableHead>Used by</TableHead>
-          <TableHead>Created</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((img, i) => (
-          <TableRow key={imageKey(img, i)} className="h-[50px]">
-            <TableCell>
-              <div className="flex items-center gap-2">
-                <RegistryIcon repo={img.repo} />
-                <Truncate mono text={img.repo} className="max-w-[260px] text-xs" />
-              </div>
-            </TableCell>
-            <TableCell>
-              <Truncate mono text={img.tag} className="max-w-[10rem] text-xs text-muted-foreground" />
-            </TableCell>
-            <TableCell>
-              <CopyDigest id={img.id} copied={copied === img.id} onCopy={onCopy} label={`Copy digest of ${img.repo}:${img.tag}`} />
-            </TableCell>
-            <TableCell className="text-right font-medium tabular-nums whitespace-nowrap">{img.size}</TableCell>
-            <TableCell className="text-right text-muted-foreground tabular-nums">{img.layers}</TableCell>
-            <TableCell><VulnCell v={img.vulns} /></TableCell>
-            <TableCell><UsedBy used={img.used} /></TableCell>
-            <TableCell className="whitespace-nowrap text-muted-foreground">{img.created}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <SortableTable
+      label="Images"
+      className="min-w-[1000px]"
+      rows={keyRows(rows)}
+      columns={columns}
+      getRowId={r => r.key}
+      getRowLabel={r => `${r.img.repo}:${r.img.tag}`}
+      rowHeight={52}
+      sort={{ columnId: sort.key, direction: sort.dir > 0 ? "asc" : "desc" }}
+      onSortChange={next => onSort((next?.columnId ?? sort.key) as SortKey)}
+    />
   )
 }
 

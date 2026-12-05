@@ -1,10 +1,9 @@
 "use client"
 
-import { ChevronDown, ChevronUp, ChevronsUpDown, ShieldOff } from "lucide-react"
+import { ShieldOff } from "lucide-react"
 import type { DockerNetwork } from "@/lib/types"
 import { Card } from "@/components/ui/card"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { cn } from "@/lib/utils"
+import { SortableTable, type SortableColumn } from "@/components/interior/sortable-table"
 import { Truncate } from "@/components/pn/Truncate"
 
 export const SYSTEM_NETWORKS = new Set(["bridge", "host", "none"])
@@ -34,52 +33,39 @@ function Flags({ net }: { net: DockerNetwork }) {
   )
 }
 
-function SortHead({ label, k, sort, onSort, className }: { label: string; k: SortKey; sort: Sort; onSort: (k: SortKey) => void; className?: string }) {
-  const on = sort.key === k
-  const Icon = !on ? ChevronsUpDown : sort.dir > 0 ? ChevronUp : ChevronDown
-  return (
-    <TableHead aria-sort={on ? (sort.dir > 0 ? "ascending" : "descending") : "none"} className={className}>
-      <button
-        type="button" onClick={() => onSort(k)}
-        className={cn("inline-flex items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-2", on && "text-foreground")}
-      >
-        {label}<Icon className={cn("size-3", !on && "opacity-50")} />
-      </button>
-    </TableHead>
-  )
-}
+const COLUMNS: SortableColumn<DockerNetwork>[] = [
+  {
+    id: "name", header: "Name", width: "minmax(0,1.6fr)", value: sortValue.name,
+    cell: net => (
+      <span className="flex min-w-0 items-center gap-2">
+        <Truncate mono text={net.name} className="text-xs font-medium" />
+        <Flags net={net} />
+      </span>
+    ),
+  },
+  { id: "driver", header: "Driver", width: "96px", value: sortValue.driver, cell: net => <Driver d={net.driver} /> },
+  { id: "scope", header: "Scope", width: "80px", sortable: false, value: net => net.scope },
+  { id: "subnet", header: "Subnet", width: "minmax(0,1fr)", sortable: false, cell: net => <Truncate mono text={net.subnet} className="text-xs" /> },
+  { id: "gateway", header: "Gateway", width: "minmax(0,1fr)", sortable: false, cell: net => <Truncate mono text={net.gateway} className="text-xs" /> },
+  {
+    id: "containers", header: "Containers", width: "104px", align: "end", numeric: true, value: sortValue.containers,
+    cell: net => <span className="font-semibold text-foreground">{net.containers}</span>,
+  },
+]
 
+/** Desktop table on interior `sortable-table`; the page owns the sort (and its toggle). */
 export function NetworkTable({ rows, sort, onSort }: { rows: DockerNetwork[]; sort: Sort; onSort: (k: SortKey) => void }) {
   return (
-    <Table className="min-w-[820px]">
-      <TableHeader>
-        <TableRow className="hover:bg-transparent">
-          <SortHead label="Name" k="name" sort={sort} onSort={onSort} className="pl-4" />
-          <SortHead label="Driver" k="driver" sort={sort} onSort={onSort} />
-          <TableHead>Scope</TableHead>
-          <TableHead>Subnet</TableHead>
-          <TableHead>Gateway</TableHead>
-          <SortHead label="Containers" k="containers" sort={sort} onSort={onSort} className="text-right" />
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map(net => (
-          <TableRow key={net.name} className="h-[50px]">
-            <TableCell className="max-w-[18rem] pl-4">
-              <span className="flex flex-wrap items-center gap-2">
-                <Truncate mono text={net.name} className="max-w-full text-xs font-medium" />
-                <Flags net={net} />
-              </span>
-            </TableCell>
-            <TableCell><Driver d={net.driver} /></TableCell>
-            <TableCell className="text-muted-foreground">{net.scope}</TableCell>
-            <TableCell className="max-w-[12rem] text-xs text-muted-foreground"><Truncate mono text={net.subnet} /></TableCell>
-            <TableCell className="max-w-[12rem] text-xs text-muted-foreground"><Truncate mono text={net.gateway} /></TableCell>
-            <TableCell className="pr-4 text-right font-semibold tabular-nums">{net.containers}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <SortableTable
+      label="Docker networks"
+      className="min-w-[820px]"
+      rows={rows}
+      columns={COLUMNS}
+      getRowId={net => net.name}
+      rowHeight={52}
+      sort={{ columnId: sort.key, direction: sort.dir > 0 ? "asc" : "desc" }}
+      onSortChange={next => onSort((next?.columnId ?? sort.key) as SortKey)}
+    />
   )
 }
 

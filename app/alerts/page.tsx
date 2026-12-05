@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import {
-  Bell, BellOff, Send, Siren, CheckCircle2, Check, BellRing, Flame, Eye, Plus, Pencil, Trash2, AlertCircle,
+  Bell, BellOff, Send, Siren, CheckCircle2, Check, BellRing, Flame, Eye, Plus, Pencil, Trash2,
 } from "lucide-react"
 import { nodeApi } from "@/lib/api"
 import { getSocket } from "@/lib/socket"
@@ -18,11 +18,12 @@ import { ConfirmDialog } from "@/components/pn/ConfirmDialog"
 import { Pill } from "@/components/dashboard/Pill"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { Switch } from "@/components/ui/switch"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { SpringSwitch } from "@/components/interior/spring-switch"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
+import { SortableTable, useSortableRows, type SortableColumn, type SortState } from "@/components/interior/sortable-table"
+import { Pagination } from "@/components/interior/pagination"
+import { Banner } from "@/components/pn/Banner"
+import { Select } from "@/components/pn/Select"
 import { cn } from "@/lib/utils"
 import { Truncate } from "@/components/pn/Truncate"
 import { RuleDialog } from "@/components/alerts/RuleDialog"
@@ -37,25 +38,39 @@ type StateFilter = "all" | "firing" | "ack" | "resolved"
 type SevFilter = "all" | "critical" | "warning" | "info"
 type RangeFilter = "1h" | "24h" | "7d" | "all"
 
-const SEV_FILTERS = [
+const SEV_FILTERS: { value: SevFilter; label: string }[] = [
   { value: "all", label: "All severities" }, { value: "critical", label: "Critical" },
   { value: "warning", label: "Warning" }, { value: "info", label: "Info" },
 ]
-const RANGE_FILTERS = [
+const RANGE_FILTERS: { value: RangeFilter; label: string }[] = [
   { value: "1h", label: "Last hour" }, { value: "24h", label: "Last 24 hours" },
   { value: "7d", label: "Last 7 days" }, { value: "all", label: "All time" },
 ]
 const RANGE_MS: Record<RangeFilter, number> = { "1h": 3600e3, "24h": 86400e3, "7d": 7 * 86400e3, all: Infinity }
-const SEV_TEXT = { critical: "text-danger", warning: "text-warning", info: "text-info" } as const
-const STICKY = "sticky right-0 bg-card shadow-[-1px_0_0_var(--border)]"
+const SEV_RANK = { critical: 3, warning: 2, info: 1 } as const
+const PAGE_SIZE = 25
 
+/** Severity as a status tag: icon + word, never colour alone. */
 function SevLabel({ severity }: { severity: AlertEvent["severity"] }) {
   const m = SEV[severity] ?? SEV.info
-  return (
-    <span className={cn("inline-flex items-center gap-1.5 text-xs font-semibold", SEV_TEXT[severity] ?? "text-info")}>
-      <m.icon className="size-3.5" aria-hidden />{m.label}
-    </span>
-  )
+  return <Pill tone={m.tone}><m.icon className="size-3" aria-hidden />{m.label}</Pill>
+}
+
+/** Sort keys of the history table, shared by the table and the pre-pagination sort. */
+const HISTORY_VALUE: Record<string, (a: AlertEvent) => string | number> = {
+  severity: a => SEV_RANK[a.severity] ?? 0,
+  rule: a => a.rule,
+  target: a => a.target,
+  message: a => a.message,
+  time: a => new Date(a.firedAt).getTime() || 0,
+  state: a => a.state,
+}
+const historyValue = (a: AlertEvent, id: string) => HISTORY_VALUE[id]?.(a)
+const alertId = (a: AlertEvent) => String(a.id)
+
+/** Reserved placeholder while a section loads (interior skeleton-swap). */
+function Loading({ height }: { height: number }) {
+  return <SkeletonSwap ready={false} reserve={height} lines={Math.max(1, Math.floor(height / 28))} lineHeight={28}>{null}</SkeletonSwap>
 }
 
 function ago(iso: string): string {
@@ -97,6 +112,8 @@ export default function AlertsPage() {
   const [channelDialog, setChannelDialog] = useState<Channel | "new" | null>(null)
   const [confirm, setConfirm] = useState<{ kind: "rule" | "channel"; id: string; name: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [historySort, setHistorySort] = useState<SortState | null>(null)
+  const [page, setPage] = useState(1)
 
   const load = useCallback(async () => {
     if (loadingRef.current) return
@@ -154,6 +171,12 @@ export default function AlertsPage() {
       (!q || a.rule.toLowerCase().includes(q) || a.target.toLowerCase().includes(q) || a.message.toLowerCase().includes(q)))
   }, [list, stateFilter, sevFilter, rangeFilter, search])
   const resetFilters = () => { setSearch(""); setStateFilter("all"); setSevFilter("all"); setRangeFilter("7d") }
+
+  // Sort the whole filtered list, then page it, so a sort is never limited to the visible page.
+  const { ordered } = useSortableRows({ rows: filtered, getRowId: alertId, getValue: historyValue, sort: historySort })
+  const pageCount = Math.max(1, Math.ceil(ordered.length / PAGE_SIZE))
+  const currentPage = Math.min(page, pageCount)
+  const pageRows = ordered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).map(o => o.row)
 
   async function act(id: number, action: "ack" | "resolve") {
     try {
@@ -219,6 +242,97 @@ export default function AlertsPage() {
 
   const loading = events === null && !error
   const channelName = (id: string) => channels?.find(c => c.id === id)?.name ?? "deleted channel"
+  const notifies = (r: Rule) => (r.channelIds.length === 0 ? "all channels" : r.channelIds.map(channelName).join(", "))
+  const forText = (r: Rule) => (r.duration >= 60 ? `${Math.round(r.duration / 60)}m` : `${r.duration}s`)
+
+  const historyColumns: SortableColumn<AlertEvent>[] = [
+    { id: "severity", header: "Severity", width: "120px", value: HISTORY_VALUE.severity, cell: a => <SevLabel severity={a.severity} /> },
+    { id: "rule", header: "Alert", width: "minmax(0,1.2fr)", value: HISTORY_VALUE.rule, cell: a => <Truncate text={a.rule} className="font-medium" /> },
+    { id: "target", header: "Target", width: "minmax(0,0.8fr)", value: HISTORY_VALUE.target, cell: a => <Truncate mono text={a.target} className="text-xs" /> },
+    { id: "message", header: "Detail", width: "minmax(0,1.4fr)", value: HISTORY_VALUE.message, cell: a => <Truncate text={a.message} className="text-xs" /> },
+    {
+      id: "time", header: "Time", width: "96px", value: HISTORY_VALUE.time,
+      cell: a => <span title={new Date(a.firedAt).toLocaleString()}>{ago(a.firedAt)}</span>,
+    },
+    { id: "state", header: "State", width: "136px", value: HISTORY_VALUE.state, cell: a => <StatePill state={a.state} /> },
+    {
+      id: "actions", header: "Actions", width: "152px", align: "end", sortable: false,
+      cell: a => (
+        <div className="flex justify-end gap-1">
+          <Button variant="ghost" size="xs" disabled={a.state !== "firing"} onClick={() => act(a.id, "ack")} aria-label={`Acknowledge ${a.rule}`}>Ack</Button>
+          <Button variant="outline" size="xs" disabled={a.state === "resolved"} onClick={() => act(a.id, "resolve")} aria-label={`Resolve ${a.rule}`}>Resolve</Button>
+        </div>
+      ),
+    },
+  ]
+
+  const ruleColumns: SortableColumn<Rule>[] = [
+    {
+      id: "on", header: "On", width: "64px", sortable: false,
+      cell: r => <SpringSwitch checked={r.enabled} onCheckedChange={v => toggleRule(r, v)} label={`Enable rule ${r.name}`} />,
+    },
+    {
+      id: "rule", header: "Rule", width: "minmax(0,1fr)", value: r => r.name,
+      cell: r => (
+        <span className="flex min-w-0 flex-col">
+          <Truncate text={r.name} className="font-medium text-foreground" />
+          {metricOf(r.metric)?.percent && r.duration > 0 && <span className="text-2xs text-muted-foreground">for {forText(r)}</span>}
+        </span>
+      ),
+    },
+    {
+      id: "condition", header: "Condition", width: "minmax(0,1.2fr)", value: ruleExpr,
+      cell: r => <Truncate mono text={ruleExpr(r)} className="w-fit max-w-full rounded bg-muted px-2 py-0.5 text-xs text-foreground" />,
+    },
+    { id: "severity", header: "Severity", width: "112px", value: r => SEV_RANK[r.severity] ?? 0, cell: r => <Pill tone={SEV[r.severity]?.tone ?? "info"}>{SEV[r.severity]?.label ?? r.severity}</Pill> },
+    { id: "notifies", header: "Notifies", width: "minmax(0,1fr)", value: notifies, cell: r => <Truncate text={notifies(r)} /> },
+    {
+      id: "actions", header: "Actions", width: "80px", align: "end", sortable: false,
+      cell: r => (
+        <div className="flex justify-end gap-1">
+          <Button variant="ghost" size="icon-sm" aria-label={`Edit ${r.name}`} onClick={() => setRuleDialog(r)}><Pencil className="size-4" /></Button>
+          <Button variant="ghost" size="icon-sm" aria-label={`Delete ${r.name}`} onClick={() => setConfirm({ kind: "rule", id: r.id, name: r.name })}><Trash2 className="size-4 text-danger" /></Button>
+        </div>
+      ),
+    },
+  ]
+
+  const channelColumns: SortableColumn<Channel>[] = [
+    {
+      id: "on", header: "On", width: "64px", sortable: false,
+      cell: c => <SpringSwitch checked={c.enabled} onCheckedChange={v => toggleChannel(c, v)} label={`Enable channel ${c.name}`} />,
+    },
+    {
+      id: "name", header: "Channel", width: "minmax(0,1fr)", value: c => c.name,
+      cell: c => {
+        const meta = CHANNEL_META[c.type] ?? CHANNEL_META.webhook
+        return (
+          <span className="flex min-w-0 items-center gap-3">
+            <meta.icon className="size-4 shrink-0 text-[var(--hue)]" aria-hidden />
+            <span className="flex min-w-0 flex-col">
+              <Truncate text={c.name} className="font-medium text-foreground" />
+              <Truncate text={`${meta.label}${c.summary ? ` · ${c.summary}` : ""}`} className="text-xs text-muted-foreground" />
+            </span>
+          </span>
+        )
+      },
+    },
+    { id: "type", header: "Type", width: "120px", value: c => (CHANNEL_META[c.type] ?? CHANNEL_META.webhook).label },
+    {
+      id: "actions", header: "Actions", width: "232px", align: "end", sortable: false,
+      cell: c => channelActions(c),
+    },
+  ]
+
+  function channelActions(ch: Channel) {
+    return (
+      <div className="flex items-center justify-end gap-1">
+        <Button variant="outline" size="xs" onClick={() => testChannel(ch)}><Send className="size-3" /> Test</Button>
+        <Button variant="ghost" size="xs" onClick={() => setChannelDialog(ch)}><Pencil className="size-3" /> Edit</Button>
+        <Button variant="ghost" size="xs" className="text-danger" onClick={() => setConfirm({ kind: "channel", id: ch.id, name: ch.name })}><Trash2 className="size-3" /> Delete</Button>
+      </div>
+    )
+  }
 
   return (
     <>
@@ -261,24 +375,22 @@ export default function AlertsPage() {
 
       <PageBody>
         {error && (
-          <Alert variant="destructive">
-            <AlertCircle />
-            <AlertTitle>Could not load alerts</AlertTitle>
-            <AlertDescription className="flex flex-wrap items-center gap-2">
-              {error} <Button size="xs" variant="outline" onClick={load}>Retry</Button>
-            </AlertDescription>
-          </Alert>
+          <Banner
+            tone="danger"
+            title="Could not load alerts"
+            action={<Button size="xs" variant="outline" onClick={load}>Retry</Button>}
+          >
+            {error}
+          </Banner>
         )}
         {muted && (
-          <Alert>
-            <BellOff />
-            <AlertTitle>Notifications are muted</AlertTitle>
-            <AlertDescription>Alerts are still recorded; nothing is sent until {new Date(muteUntil * 1000).toLocaleTimeString()}.</AlertDescription>
-          </Alert>
+          <Banner tone="neutral" icon={BellOff} title="Notifications are muted">
+            Alerts are still recorded; nothing is sent until {new Date(muteUntil * 1000).toLocaleTimeString()}.
+          </Banner>
         )}
 
         {loading ? (
-          <Skeleton className="h-[112px] rounded-xl" />
+          <Loading height={112} />
         ) : events && (
           <SummaryStrip
             items={[
@@ -296,6 +408,7 @@ export default function AlertsPage() {
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative w-full max-w-[280px]">
                 <SearchInput
+                  shortcut="/"
                   ref={searchRef}
                   className="max-w-none"
                   value={search}
@@ -303,7 +416,6 @@ export default function AlertsPage() {
                   placeholder="Search title or target"
                   aria-label="Search alerts"
                 />
-                <kbd className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border bg-muted px-1.5 font-mono text-2xs text-muted-foreground sm:block">/</kbd>
               </div>
               <Segmented<StateFilter>
                 aria-label="Filter by state"
@@ -314,19 +426,13 @@ export default function AlertsPage() {
                   { value: "ack", label: "Ack" }, { value: "resolved", label: "Resolved" },
                 ]}
               />
-              <Select value={sevFilter} onValueChange={v => setSevFilter(v as SevFilter)} items={SEV_FILTERS}>
-                <SelectTrigger aria-label="Severity" className="w-[150px]"><SelectValue /></SelectTrigger>
-                <SelectContent>{SEV_FILTERS.map(f => <SelectItem key={f.value} value={f.value}>{f.label}</SelectItem>)}</SelectContent>
-              </Select>
-              <Select value={rangeFilter} onValueChange={v => setRangeFilter(v as RangeFilter)} items={RANGE_FILTERS}>
-                <SelectTrigger aria-label="Time range" className="w-[150px]"><SelectValue /></SelectTrigger>
-                <SelectContent>{RANGE_FILTERS.map(f => <SelectItem key={f.value} value={f.value}>{f.label}</SelectItem>)}</SelectContent>
-              </Select>
+              <Select label="Severity" items={SEV_FILTERS} value={sevFilter} onChange={setSevFilter} className="w-[150px]" />
+              <Select label="Time range" items={RANGE_FILTERS} value={rangeFilter} onChange={setRangeFilter} className="w-[150px]" />
               <span className="ml-auto text-xs text-muted-foreground tabular-nums">{filtered.length} of {list.length}</span>
             </div>
 
             {loading ? (
-              <Card className="gap-0 divide-y p-0">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="m-3 h-10" />)}</Card>
+              <Loading height={224} />
             ) : filtered.length === 0 ? (
               <EmptyState
                 icon={Bell}
@@ -342,7 +448,7 @@ export default function AlertsPage() {
               <>
                 <Card className="gap-0 py-0 md:hidden">
                 <ul className="divide-y" aria-label="Alerts">
-                  {filtered.map(alert => (
+                  {pageRows.map(alert => (
                     <li key={alert.id} className={cn("space-y-2 p-4", alert.state === "firing" && "bg-danger/5")}>
                       <div className="flex items-center gap-2">
                         <SevLabel severity={alert.severity} />
@@ -368,43 +474,24 @@ export default function AlertsPage() {
                 </ul>
                 </Card>
 
-                <Card className="hidden gap-0 overflow-hidden py-0 md:block">
-                  <div className="overflow-x-auto">
-                    <Table className="min-w-[1000px]">
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Severity</TableHead>
-                          <TableHead>Alert</TableHead>
-                          <TableHead>Target</TableHead>
-                          <TableHead>Detail</TableHead>
-                          <TableHead>Time</TableHead>
-                          <TableHead>State</TableHead>
-                          <TableHead className={cn(STICKY, "text-right")}>Actions</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {filtered.map(alert => (
-                          <TableRow key={alert.id} className={cn("h-[52px]", alert.state === "firing" && "bg-danger/5")}>
-                            <TableCell><SevLabel severity={alert.severity} /></TableCell>
-                            <TableCell className="max-w-[260px]"><Truncate text={alert.rule} className="font-medium" /></TableCell>
-                            <TableCell className="max-w-[12rem] text-xs text-muted-foreground"><Truncate mono text={alert.target} /></TableCell>
-                            <TableCell className="max-w-[300px]">
-                              <Truncate text={alert.message} className="text-xs text-muted-foreground" />
-                            </TableCell>
-                            <TableCell className="whitespace-nowrap text-muted-foreground" title={new Date(alert.firedAt).toLocaleString()}>{ago(alert.firedAt)}</TableCell>
-                            <TableCell><StatePill state={alert.state} /></TableCell>
-                            <TableCell className={STICKY}>
-                              <div className="flex justify-end gap-1">
-                                <Button variant="ghost" size="xs" disabled={alert.state !== "firing"} onClick={() => act(alert.id, "ack")} aria-label={`Acknowledge ${alert.rule}`}>Ack</Button>
-                                <Button variant="outline" size="xs" disabled={alert.state === "resolved"} onClick={() => act(alert.id, "resolve")} aria-label={`Resolve ${alert.rule}`}>Resolve</Button>
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
+                <div className="hidden overflow-x-auto md:block">
+                  <SortableTable
+                    label="Alert history"
+                    rows={pageRows}
+                    columns={historyColumns}
+                    getRowId={alertId}
+                    getRowLabel={a => a.rule}
+                    sort={historySort}
+                    onSortChange={next => { setHistorySort(next); setPage(1) }}
+                    rowHeight={52}
+                    className="min-w-[1000px]"
+                  />
+                </div>
+                {pageCount > 1 && (
+                  <div className="flex justify-center">
+                    <Pagination label="Alert history pages" count={pageCount} page={currentPage} onPageChange={setPage} />
                   </div>
-                </Card>
+                )}
               </>
             )}
           </section>
@@ -417,7 +504,7 @@ export default function AlertsPage() {
               {rules?.length !== 0 && <Button onClick={() => setRuleDialog("new")}><Plus className="size-4" /> New rule</Button>}
             </div>
             {rules === null ? (
-              <Skeleton className="h-40 rounded-xl" />
+              <Loading height={160} />
             ) : rules.length === 0 ? (
               <EmptyState
                 icon={BellRing} title="No rules yet"
@@ -435,11 +522,9 @@ export default function AlertsPage() {
                       <Pill tone={SEV[rule.severity]?.tone ?? "info"}>{SEV[rule.severity]?.label ?? rule.severity}</Pill>
                     </div>
                     <code className="block overflow-x-auto rounded bg-muted px-2 py-1 font-mono text-xs">{ruleExpr(rule)}</code>
-                    <p className="text-xs text-muted-foreground">
-                      Notifies {rule.channelIds.length === 0 ? "all channels" : rule.channelIds.map(channelName).join(", ")}
-                    </p>
+                    <p className="text-xs text-muted-foreground">Notifies {notifies(rule)}</p>
                     <div className="flex items-center justify-between">
-                      <Switch checked={rule.enabled} onCheckedChange={v => toggleRule(rule, v)} aria-label={`Enable rule ${rule.name}`} />
+                      <SpringSwitch checked={rule.enabled} onCheckedChange={v => toggleRule(rule, v)} label={`Enable rule ${rule.name}`} />
                       <div className="flex gap-1">
                         <Button variant="ghost" size="icon-sm" aria-label={`Edit ${rule.name}`} onClick={() => setRuleDialog(rule)}><Pencil className="size-4" /></Button>
                         <Button variant="ghost" size="icon-sm" aria-label={`Delete ${rule.name}`} onClick={() => setConfirm({ kind: "rule", id: rule.id, name: rule.name })}><Trash2 className="size-4 text-danger" /></Button>
@@ -449,46 +534,17 @@ export default function AlertsPage() {
                 ))}
               </ul>
               </Card>
-              <Card className="hidden gap-0 overflow-x-auto py-0 md:block">
-                <Table className="min-w-[860px]">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-16">On</TableHead>
-                      <TableHead>Rule</TableHead>
-                      <TableHead>Condition</TableHead>
-                      <TableHead>Severity</TableHead>
-                      <TableHead>Notifies</TableHead>
-                      <TableHead className="w-24"><span className="sr-only">Actions</span></TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {rules.map(rule => (
-                      <TableRow key={rule.id}>
-                        <TableCell><Switch checked={rule.enabled} onCheckedChange={v => toggleRule(rule, v)} aria-label={`Enable rule ${rule.name}`} /></TableCell>
-                        <TableCell className="max-w-[16rem]">
-                          <Truncate text={rule.name} className="font-medium" />
-                          {metricOf(rule.metric)?.percent && rule.duration > 0 && (
-                            <span className="text-2xs text-muted-foreground">for {rule.duration >= 60 ? `${Math.round(rule.duration / 60)}m` : `${rule.duration}s`}</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="max-w-[18rem]"><Truncate mono text={ruleExpr(rule)} className="w-fit max-w-full rounded bg-muted px-2 py-0.5 text-xs" /></TableCell>
-                        <TableCell><Pill tone={SEV[rule.severity]?.tone ?? "info"}>{SEV[rule.severity]?.label ?? rule.severity}</Pill></TableCell>
-                        <TableCell>
-                          <span className="text-ui text-muted-foreground">
-                            {rule.channelIds.length === 0 ? "all channels" : rule.channelIds.map(channelName).join(", ")}
-                          </span>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex justify-end gap-1">
-                            <Button variant="ghost" size="icon-sm" aria-label={`Edit ${rule.name}`} onClick={() => setRuleDialog(rule)}><Pencil className="size-4" /></Button>
-                            <Button variant="ghost" size="icon-sm" aria-label={`Delete ${rule.name}`} onClick={() => setConfirm({ kind: "rule", id: rule.id, name: rule.name })}><Trash2 className="size-4 text-danger" /></Button>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </Card>
+              <div className="hidden overflow-x-auto md:block">
+                <SortableTable
+                  label="Alert rules"
+                  rows={rules}
+                  columns={ruleColumns}
+                  getRowId={r => r.id}
+                  getRowLabel={r => r.name}
+                  rowHeight={56}
+                  className="min-w-[860px]"
+                />
+              </div>
               </>
             )}
           </>
@@ -501,7 +557,7 @@ export default function AlertsPage() {
               {channels?.length !== 0 && <Button onClick={() => setChannelDialog("new")}><Plus className="size-4" /> Add channel</Button>}
             </div>
             {channels === null ? (
-              <Skeleton className="h-40 rounded-xl" />
+              <Loading height={160} />
             ) : channels.length === 0 ? (
               <EmptyState
                 icon={Send} title="No notification channels"
@@ -509,28 +565,37 @@ export default function AlertsPage() {
                 action={<Button onClick={() => setChannelDialog("new")}><Plus className="size-4" /> Add channel</Button>}
               />
             ) : (
-              <Card className="gap-0 py-0">
+              <>
+              <Card className="gap-0 py-0 md:hidden">
                 <ul className="divide-y" aria-label="Notification channels">
                   {channels.map(ch => {
                     const meta = CHANNEL_META[ch.type] ?? CHANNEL_META.webhook
                     return (
                       <li key={ch.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-                        <Switch checked={ch.enabled} onCheckedChange={v => toggleChannel(ch, v)} aria-label={`Enable channel ${ch.name}`} />
+                        <SpringSwitch checked={ch.enabled} onCheckedChange={v => toggleChannel(ch, v)} label={`Enable channel ${ch.name}`} />
                         <meta.icon className="size-4 shrink-0 text-[var(--hue)]" aria-hidden />
                         <div className="min-w-0 flex-1 basis-48">
                           <Truncate text={ch.name} className="text-sm font-medium" />
                           <Truncate text={`${meta.label}${ch.summary ? ` · ${ch.summary}` : ""}`} className="text-xs text-muted-foreground" />
                         </div>
-                        <div className="flex items-center gap-1">
-                          <Button variant="outline" size="xs" onClick={() => testChannel(ch)}><Send className="size-3" /> Test</Button>
-                          <Button variant="ghost" size="xs" onClick={() => setChannelDialog(ch)}><Pencil className="size-3" /> Edit</Button>
-                          <Button variant="ghost" size="xs" className="text-danger" onClick={() => setConfirm({ kind: "channel", id: ch.id, name: ch.name })}><Trash2 className="size-3" /> Delete</Button>
-                        </div>
+                        {channelActions(ch)}
                       </li>
                     )
                   })}
                 </ul>
               </Card>
+              <div className="hidden overflow-x-auto md:block">
+                <SortableTable
+                  label="Notification channels"
+                  rows={channels}
+                  columns={channelColumns}
+                  getRowId={c => c.id}
+                  getRowLabel={c => c.name}
+                  rowHeight={56}
+                  className="min-w-[720px]"
+                />
+              </div>
+              </>
             )}
           </>
         )}

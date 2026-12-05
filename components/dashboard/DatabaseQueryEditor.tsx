@@ -1,14 +1,13 @@
 "use client"
 
 import { useState, useEffect, useCallback, useRef } from "react"
-import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Download, Loader2, Maximize2, Play, X, XCircle } from "lucide-react"
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Download, Loader2, Maximize2, Play, X } from "lucide-react"
 import { nodeApi } from "@/lib/api"
 import { Button } from "@/components/ui/button"
-import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select"
+import { Modal } from "@/components/interior/modal"
+import { Select } from "@/components/pn/Select"
+import { Banner } from "@/components/pn/Banner"
 import { ConfirmDialog } from "@/components/pn/ConfirmDialog"
 import { Pill } from "@/components/dashboard/Pill"
 import { cn } from "@/lib/utils"
@@ -117,22 +116,23 @@ function QueryResult({ result }: { result: DbQueryResult }) {
       </div>
 
       {/* Fullscreen results */}
-      <Dialog open={expanded} onOpenChange={setExpanded}>
-        <DialogContent className="flex max-h-[92vh] flex-col sm:max-w-[96vw]">
-          <DialogHeader className="pr-10">
-            <DialogTitle>Query results</DialogTitle>
-            <DialogDescription className="flex flex-wrap items-center gap-2 text-xs">
-              {summary}
-              <Button size="xs" variant="outline" onClick={exportCsv} className="ml-auto">
-                <Download /> Export CSV
-              </Button>
-            </DialogDescription>
-          </DialogHeader>
-          <div className="min-h-0 overflow-hidden rounded-lg border">
-            <ResultTable result={result} fullscreen />
-          </div>
-        </DialogContent>
-      </Dialog>
+      <Modal
+        open={expanded}
+        onClose={() => setExpanded(false)}
+        maxWidth={1800}
+        maxHeight="92vh"
+        title="Query results"
+        description={<span className="flex flex-wrap items-center gap-2 text-xs">{summary}</span>}
+        footer={
+          <Button size="sm" variant="outline" onClick={exportCsv}>
+            <Download /> Export CSV
+          </Button>
+        }
+      >
+        <div className="min-h-0 overflow-hidden rounded-lg border">
+          <ResultTable result={result} fullscreen />
+        </div>
+      </Modal>
     </>
   )
 }
@@ -272,39 +272,29 @@ export function DatabaseQueryEditor({
 
           {!isRedis && !isMongo && schema.databases.length > 0 && (
             <div className="flex items-center gap-1.5">
-              <Label className="text-xs text-muted-foreground">Database</Label>
-              <Select value={selectedDatabase} onValueChange={v => setSelectedDatabase((v as string) ?? "")}>
-                <SelectTrigger className="min-w-[120px]" aria-label="Database">
-                  <SelectValue placeholder="Select…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {schema.databases.map(d => (
-                    <SelectItem key={d} value={d}>{d}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <span aria-hidden className="text-xs text-muted-foreground">Database</span>
+              <Select
+                label="Database"
+                className="min-w-32"
+                value={selectedDatabase}
+                onChange={v => setSelectedDatabase(v ?? "")}
+                items={schema.databases.map(d => ({ value: d, label: d }))}
+              />
             </div>
           )}
 
           {!isRedis && (
             <div className="flex items-center gap-1.5">
-              <Label className="text-xs text-muted-foreground">{isMongo ? "Collection" : "Table"}</Label>
+              <span aria-hidden className="text-xs text-muted-foreground">{isMongo ? "Collection" : "Table"}</span>
               <Select
+                label={isMongo ? "Collection" : "Table"}
                 value=""
                 disabled={schema.tables.length === 0}
-                onValueChange={v => { if (v) handleTableClick(v as string) }}
-              >
-                <SelectTrigger className="min-w-[150px]" aria-label={isMongo ? "Collection" : "Table"}>
-                  <SelectValue placeholder={schema.tables.length === 0 ? "No tables" : `Select… (${schema.tables.length})`} />
-                </SelectTrigger>
-                <SelectContent>
-                  {schema.tables.map(t => (
-                    <SelectItem key={t.name} value={t.name}>
-                      {t.name}{t.rows ? ` · ${t.rows.toLocaleString()} rows` : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                placeholder={schema.tables.length === 0 ? "No tables" : `Select… (${schema.tables.length})`}
+                className="min-w-40"
+                onChange={v => { if (v) handleTableClick(v) }}
+                items={schema.tables.map(t => ({ value: t.name, label: `${t.name}${t.rows ? ` · ${t.rows.toLocaleString()} rows` : ""}` }))}
+              />
             </div>
           )}
 
@@ -345,7 +335,7 @@ export function DatabaseQueryEditor({
               </kbd>
             </Button>
           </div>
-          <Label htmlFor={`query-${db.name}`} className="sr-only">Query</Label>
+          <label htmlFor={`query-${db.name}`} className="sr-only">Query</label>
           <Textarea
             id={`query-${db.name}`}
             ref={textareaRef}
@@ -365,13 +355,12 @@ export function DatabaseQueryEditor({
         {/* Error / warning banner */}
         {error && (
           <div className="border-t p-3">
-            <Alert variant={isWarn ? "default" : "destructive"} className={cn(isWarn && "border-warning/40 bg-warning/10 text-warning")}>
-              {isWarn ? <AlertTriangle /> : <XCircle />}
-              <AlertDescription className={cn("break-all font-mono text-xs", isWarn && "text-warning")}>
+            <Banner tone={isWarn ? "warning" : "danger"} role="alert">
+              <span className="break-all font-mono text-xs">
                 {error}
                 {isWarn && <span className="ml-2">(other statements in the batch may have succeeded)</span>}
-              </AlertDescription>
-            </Alert>
+              </span>
+            </Banner>
           </div>
         )}
 

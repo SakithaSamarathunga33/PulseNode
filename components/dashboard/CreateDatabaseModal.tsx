@@ -2,13 +2,13 @@
 
 import { useTimeouts } from "@/lib/use-timeouts"
 import { useEffect, useRef, useState } from "react"
-import { ArrowLeft, Check, CheckCircle2, Clock, Copy, Loader2, XCircle } from "lucide-react"
+import { ArrowLeft, Check, CheckCircle2, Clock, Copy, Loader2 } from "lucide-react"
 import { DbIcon } from "@/components/dashboard/DbIcon"
-import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Modal } from "@/components/interior/modal"
+import { ProgressBar } from "@/components/interior/progress-bar"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { Banner } from "@/components/pn/Banner"
+import { Field } from "@/components/pn/Field"
 import { nodeApi } from "@/lib/api"
 import { cn, copyText } from "@/lib/utils"
 
@@ -141,14 +141,40 @@ export function CreateDatabaseModal({ onClose, onCreated }: { onClose: () => voi
     pollRef.current = setTimeout(tick, 3000)
   }
 
-  return (
-    <Dialog open disablePointerDismissal onOpenChange={open => { if (!open && (phase === "pick" || phase === "name" || phase === "error")) onClose() }}>
-      <DialogContent className="max-h-[90vh] gap-4 overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Create database</DialogTitle>
-          <DialogDescription>Spin up a new container on this VPS</DialogDescription>
-        </DialogHeader>
+  // Closing is only allowed before provisioning starts or after it failed; "done" closes via its button.
+  const closable = phase === "pick" || phase === "name" || phase === "error"
+  const footer =
+    phase === "pick" ? (
+      <>
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button onClick={() => setPhase("name")} disabled={!engine}>Continue</Button>
+      </>
+    ) : phase === "done" ? (
+      creds && <Button onClick={onClose}>Open database</Button>
+    ) : (
+      <>
+        <Button variant="ghost" disabled={phase === "provisioning"} onClick={() => setPhase("pick")}>
+          <ArrowLeft /> Back
+        </Button>
+        <Button onClick={provision} disabled={phase === "provisioning"}>
+          {phase === "provisioning" ? <><Loader2 className="animate-spin" /> Provisioning…</> : phase === "error" ? "Try again" : "Provision"}
+        </Button>
+      </>
+    )
 
+  return (
+    <Modal
+      open
+      onClose={() => { if (closable) onClose() }}
+      closeOnBackdrop={false}
+      showClose={closable}
+      maxWidth={512}
+      maxHeight="90vh"
+      title="Create database"
+      description="Spin up a new container on this VPS"
+      footer={footer}
+    >
+      <div className="flex flex-col gap-4">
         <Stepper step={phase === "pick" ? 1 : phase === "done" ? 3 : 2} />
 
         {/* Step 1: engine */}
@@ -176,70 +202,39 @@ export function CreateDatabaseModal({ onClose, onCreated }: { onClose: () => voi
                 </button>
               ))}
             </div>
-            <DialogFooter>
-              <Button variant="ghost" onClick={onClose}>Cancel</Button>
-              <Button onClick={() => setPhase("name")} disabled={!engine}>Continue</Button>
-            </DialogFooter>
           </>
         )}
 
         {/* Step 2: name, then provisioning */}
         {(phase === "name" || phase === "provisioning" || phase === "error") && (
           <div className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="create-db-name">
-                Container name <span className="font-normal text-muted-foreground">(optional)</span>
-              </Label>
-              <Input
-                id="create-db-name"
-                value={name}
-                disabled={phase === "provisioning"}
-                onChange={e => setName(e.target.value.replace(/\s+/g, "-").replace(/[^a-zA-Z0-9_.-]/g, ""))}
-                placeholder={engine ? `my-${engine}` : "my-database"}
-                spellCheck={false}
-                className="font-mono"
-              />
-              <p className="text-xs text-muted-foreground">
-                Leave blank to auto-generate. Letters, numbers, dots, dashes and underscores only.
-              </p>
-            </div>
+            <Field
+              id="create-db-name"
+              label="Container name (optional)"
+              value={name}
+              disabled={phase === "provisioning"}
+              onChange={v => setName(v.replace(/\s+/g, "-").replace(/[^a-zA-Z0-9_.-]/g, ""))}
+              hint={`Blank auto-generates (e.g. my-${engine || "database"}). Letters, numbers, . - _ only.`}
+            />
             <div className="rounded-lg border bg-muted/40 px-3 py-2">
               <div className="text-xs text-muted-foreground">Image</div>
               <div className="font-mono text-xs">{ENGINES.find(e => e.id === engine)?.image}</div>
             </div>
 
             {phase === "name" && (
-              <Alert>
-                <Clock />
-                <AlertDescription>First-time pulls may take 1–5 minutes depending on image size and network speed.</AlertDescription>
-              </Alert>
+              <Banner tone="neutral" icon={Clock}>First-time pulls may take 1–5 minutes depending on image size and network speed.</Banner>
             )}
 
             {phase === "provisioning" && (
-              <div role="status" className="flex items-center gap-3 rounded-lg border bg-muted/40 p-3">
-                <Loader2 className="size-5 shrink-0 animate-spin text-primary" />
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">Provisioning {engine}…</p>
-                  <p className="text-xs text-muted-foreground">{progress}</p>
-                </div>
+              <div role="status" className="space-y-2 rounded-lg border bg-muted/40 p-3">
+                <ProgressBar value={null} label={`Provisioning ${engine}…`} pendingLabel="Working" />
+                <p className="text-xs text-muted-foreground">{progress}</p>
               </div>
             )}
 
             {phase === "error" && (
-              <Alert variant="destructive">
-                <XCircle />
-                <AlertDescription className="break-all font-mono text-xs">{errMsg}</AlertDescription>
-              </Alert>
+              <Banner tone="danger"><span className="break-all font-mono text-xs">{errMsg}</span></Banner>
             )}
-
-            <DialogFooter>
-              <Button variant="ghost" disabled={phase === "provisioning"} onClick={() => setPhase("pick")}>
-                <ArrowLeft /> Back
-              </Button>
-              <Button onClick={provision} disabled={phase === "provisioning"}>
-                {phase === "provisioning" ? <><Loader2 className="animate-spin" /> Provisioning…</> : phase === "error" ? "Try again" : "Provision"}
-              </Button>
-            </DialogFooter>
           </div>
         )}
 
@@ -265,13 +260,9 @@ export function CreateDatabaseModal({ onClose, onCreated }: { onClose: () => voi
               </div>
             </div>
             <p className="text-xs text-muted-foreground">The container uses <code className="font-mono">--restart unless-stopped</code> and will survive VPS reboots.</p>
-            <DialogFooter>
-              <Button onClick={onClose}>Open database</Button>
-            </DialogFooter>
           </div>
         )}
-
-      </DialogContent>
-    </Dialog>
+      </div>
+    </Modal>
   )
 }

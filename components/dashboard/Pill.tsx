@@ -1,4 +1,7 @@
-import { Badge } from "@/components/ui/badge"
+"use client"
+
+import { isValidElement } from "react"
+import { StatusTag, type TagTone } from "@/components/interior/status-tag"
 import { cn } from "@/lib/utils"
 import { StatusDot, type StatusShape } from "@/components/pn/StatusDot"
 
@@ -9,21 +12,32 @@ interface PillProps {
   className?: string
 }
 
-const TONE: Record<NonNullable<PillProps["tone"]>, string> = {
-  ok: "bg-success/12 text-success",
-  bad: "bg-danger/12 text-danger",
-  warn: "bg-warning/14 text-warning",
-  info: "bg-info/12 text-info",
-  acc: "bg-primary/12 text-primary",
-  outline: "bg-transparent text-muted-foreground ring-border",
+const TONE: Record<NonNullable<PillProps["tone"]>, TagTone> = {
+  ok: "green", bad: "red", warn: "amber", info: "info", acc: "blue", outline: "neutral",
 }
 
-/** Status badge. Tone carries meaning (ok/warn/bad/info), so pair it with text — never colour alone. */
+/** Plain text of a node, so the tag's state key changes only when the visible words do. */
+function textOf(node: React.ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join("")
+  if (isValidElement<{ children?: React.ReactNode }>(node)) return textOf(node.props.children)
+  return ""
+}
+
+/** Status badge on interior `status-tag`. Tone carries meaning (ok/warn/bad/info), so pair it with text — never colour alone. */
 export function Pill({ children, tone = "outline", dot, className }: PillProps) {
-  return (
-    <Badge variant="ghost" className={cn("h-5 gap-1.5 text-2xs font-medium ring-1 ring-current/15 ring-inset", TONE[tone], className)}>
+  const label = (
+    <span className="inline-flex items-center gap-1">
       {dot && <StatusDot tone={tone === "outline" ? "off" : (tone as StatusShape)} />}
       {children}
-    </Badge>
+    </span>
+  )
+  const key = `${tone}:${textOf(children)}`
+  return (
+    <StatusTag
+      state={key}
+      states={{ [key]: { label, tone: TONE[tone] } }}
+      sizeClassName={cn("h-5 shrink-0 gap-1 px-2 text-2xs ring-1 ring-current/15 ring-inset", tone === "outline" && "ring-border", className)}
+    />
   )
 }

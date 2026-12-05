@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback, useMemo } from "react"
-import { Activity, AlertCircle, ArrowDownLeft, ArrowUpRight, Boxes, Network, RefreshCw, ShieldOff } from "lucide-react"
+import { Activity, ArrowDownLeft, ArrowUpRight, Boxes, Network, RefreshCw, ShieldOff } from "lucide-react"
 import { nodeApi } from "@/lib/api"
 import { getSocket } from "@/lib/socket"
 import type { DockerNetwork, SystemMetrics } from "@/lib/types"
@@ -13,10 +13,9 @@ import { NetChart } from "@/components/networks/NetChart"
 import {
   NetworkCards, NetworkTable, isSystem, sortValue, type Sort, type SortKey,
 } from "@/components/networks/NetworkTable"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Banner } from "@/components/pn/Banner"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
 import { Button } from "@/components/ui/button"
-import { Card } from "@/components/ui/card"
-import { Skeleton } from "@/components/ui/skeleton"
 
 function pushCapped(arr: number[], val: number, max = 60) {
   return arr.length >= max ? [...arr.slice(-(max - 1)), val] : [...arr, val]
@@ -80,19 +79,15 @@ export default function NetworksPage() {
       />
       <PageBody>
         {loadError && (
-          <Alert variant="destructive">
-            <AlertCircle />
-            <AlertTitle>Could not load networks</AlertTitle>
-            <AlertDescription className="flex flex-wrap items-center gap-3">
-              The Docker API did not respond. The list may be out of date.
-              <Button size="sm" variant="outline" onClick={fetchNetworks}><RefreshCw className="size-3.5" />Retry</Button>
-            </AlertDescription>
-          </Alert>
+          <Banner
+            tone="danger" title="Could not load networks"
+            action={<Button size="sm" variant="outline" onClick={fetchNetworks}><RefreshCw className="size-3.5" />Retry</Button>}
+          >
+            The Docker API did not respond. The list may be out of date.
+          </Banner>
         )}
 
-        {!loaded ? (
-          <Skeleton className="h-[112px] rounded-xl" />
-        ) : (
+        <SkeletonSwap ready={loaded} className="h-auto! overflow-visible!" lines={2} lineHeight={56} barHeight={40}>
           <SummaryStrip
             items={[
               { label: "Networks", icon: Network, value: networks.length, meta: `${userDefined} user-defined · ${networks.length - userDefined} system` },
@@ -101,7 +96,7 @@ export default function NetworksPage() {
               { label: "Isolated", icon: ShieldOff, value: internal, unit: "internal", meta: `${attachable} attachable` },
             ]}
           />
-        )}
+        </SkeletonSwap>
 
         <section aria-label="Throughput" className="grid grid-cols-1 gap-4 min-[1000px]:grid-cols-2">
           <NetChart data={rxHist} color="var(--chart-3)" title="Ingress" icon={ArrowDownLeft} current={rxRate} />
@@ -110,20 +105,16 @@ export default function NetworksPage() {
 
         <section aria-labelledby="nw-list" className="space-y-3">
           <h2 id="nw-list" className="text-lg font-semibold">Docker networks</h2>
-          {!loaded ? (
-            <Card className="gap-3 p-4">
-              {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-9 w-full" />)}
-            </Card>
-          ) : rows.length === 0 ? (
+          <SkeletonSwap ready={loaded} className="h-auto! overflow-visible!" lines={4} lineHeight={44} barHeight={28} label="Docker networks">
+          {!loaded ? null : rows.length === 0 ? (
             <EmptyState icon={Network} title="No networks found" description="Docker did not report any networks." />
           ) : (
             <>
               <div className="md:hidden"><NetworkCards rows={rows} /></div>
-              <Card className="hidden gap-0 overflow-hidden py-0 md:block">
-                <div className="overflow-x-auto"><NetworkTable rows={rows} sort={sort} onSort={onSort} /></div>
-              </Card>
+              <div className="hidden overflow-x-auto md:block"><NetworkTable rows={rows} sort={sort} onSort={onSort} /></div>
             </>
           )}
+          </SkeletonSwap>
         </section>
       </PageBody>
     </>

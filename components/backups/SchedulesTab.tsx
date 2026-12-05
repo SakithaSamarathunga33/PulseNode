@@ -4,11 +4,10 @@ import { CalendarClock, Loader2, Pencil, Play, Plus, Trash2 } from "lucide-react
 import { Pill } from "@/components/dashboard/Pill"
 import { EmptyState } from "@/components/pn/EmptyState"
 import { Button } from "@/components/ui/button"
-import { Card } from "@/components/ui/card"
-import { Switch } from "@/components/ui/switch"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { absTime, frequencyText, isPanel, relTime, targetText, type Destination, type Schedule } from "./shared"
+import { SortableTable, type SortableColumn } from "@/components/interior/sortable-table"
+import { SpringSwitch } from "@/components/interior/spring-switch"
+import { Tip } from "@/components/pn/Tip"
+import { absTime, frequencyText, isPanel, relTime, targetText, toMs, type Destination, type Schedule } from "./shared"
 import { Truncate } from "@/components/pn/Truncate"
 
 export function runTone(status?: string | null): "ok" | "bad" | "info" | "outline" {
@@ -37,14 +36,11 @@ function destNames(s: Schedule, destinations: Destination[]) {
 function RowActions({ s, running, onEdit, onDelete, onRun }: { s: Schedule; running: boolean } & Pick<Props, "onEdit" | "onDelete" | "onRun">) {
   return (
     <div className="flex items-center justify-end gap-0.5">
-      <Tooltip>
-        <TooltipTrigger render={
-          <Button variant="ghost" size="icon-sm" aria-label={`Run ${s.name} now`} disabled={running} onClick={() => onRun(s)}>
-            {running ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
-          </Button>
-        } />
-        <TooltipContent>{running ? "Running…" : "Run now"}</TooltipContent>
-      </Tooltip>
+      <Tip content={running ? "Running…" : "Run now"}>
+        <Button variant="ghost" size="icon-sm" aria-label={`Run ${s.name} now`} disabled={running} onClick={() => onRun(s)}>
+          {running ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
+        </Button>
+      </Tip>
       <Button variant="ghost" size="icon-sm" aria-label={`Edit ${s.name}`} onClick={() => onEdit(s)}><Pencil className="size-4" /></Button>
       <Button variant="ghost" size="icon-sm" aria-label={`Delete ${s.name}`} onClick={() => onDelete(s)}><Trash2 className="size-4 text-danger" /></Button>
     </div>
@@ -62,6 +58,37 @@ function LastRun({ s, running }: { s: Schedule; running: boolean }) {
 }
 
 export function SchedulesTab({ schedules, destinations, runningIds, onNew, onEdit, onDelete, onRun, onToggle }: Props) {
+  const columns: SortableColumn<Schedule>[] = [
+    {
+      id: "name", header: "Schedule", width: "minmax(0,1.3fr)", value: s => s.name,
+      cell: s => (
+        <div className="min-w-0">
+          <Truncate text={s.name} className="text-sm font-medium" />
+          <p className="truncate text-xs font-normal text-muted-foreground">keep {s.retention} · {s.encrypt ? "encrypted" : "not encrypted"}</p>
+        </div>
+      ),
+    },
+    {
+      id: "target", header: "Backs up", value: s => targetText(s.target, s.targetName),
+      cell: s => <span className="text-sm text-foreground">{isPanel(s.target) ? "Panel" : <Truncate mono text={targetText(s.target, s.targetName)} className="text-ui" />}</span>,
+    },
+    { id: "when", header: "When", value: s => frequencyText(s), cell: s => <span className="text-sm text-foreground">{frequencyText(s)}</span> },
+    { id: "stored", header: "Stored in", value: s => destNames(s, destinations), cell: s => <Truncate text={destNames(s, destinations)} className="text-sm" /> },
+    { id: "last", header: "Last run", value: s => toMs(s.lastRunAt), cell: s => <div className="py-1"><LastRun s={s} running={runningIds.has(s.id)} /></div> },
+    {
+      id: "next", header: "Next run", value: s => (s.enabled ? toMs(s.nextRunAt) : null),
+      cell: s => <span className="text-sm" title={absTime(s.nextRunAt)}>{s.enabled ? relTime(s.nextRunAt) : "paused"}</span>,
+    },
+    {
+      id: "enabled", header: "Enabled", width: "96px", value: s => (s.enabled ? 1 : 0),
+      cell: s => <div className="py-1"><SpringSwitch checked={s.enabled} onCheckedChange={v => onToggle(s, v)} label={`Enable schedule ${s.name}`} /></div>,
+    },
+    {
+      id: "actions", header: "Actions", width: "112px", align: "end", sortable: false,
+      cell: s => <div className="py-1"><RowActions s={s} running={runningIds.has(s.id)} onEdit={onEdit} onDelete={onDelete} onRun={onRun} /></div>,
+    },
+  ]
+
   if (schedules.length === 0) {
     return (
       <EmptyState
@@ -73,48 +100,16 @@ export function SchedulesTab({ schedules, destinations, runningIds, onNew, onEdi
   }
   return (
     <>
-      <Card className="hidden gap-0 overflow-hidden py-0 md:block">
-        <div className="overflow-x-auto">
-          <Table className="min-w-[900px]">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Schedule</TableHead>
-                <TableHead>Backs up</TableHead>
-                <TableHead>When</TableHead>
-                <TableHead>Stored in</TableHead>
-                <TableHead>Last run</TableHead>
-                <TableHead>Next run</TableHead>
-                <TableHead>Enabled</TableHead>
-                <TableHead><span className="sr-only">Actions</span></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {schedules.map(s => {
-                const running = runningIds.has(s.id)
-                return (
-                  <TableRow key={s.id} className="h-[54px]">
-                    <TableCell className="max-w-[14rem]">
-                      <Truncate text={s.name} className="text-sm font-medium" />
-                      <p className="text-xs text-muted-foreground">keep {s.retention} · {s.encrypt ? "encrypted" : "not encrypted"}</p>
-                    </TableCell>
-                    <TableCell className="max-w-[14rem] text-sm">
-                      {isPanel(s.target) ? "Panel" : <Truncate mono text={targetText(s.target, s.targetName)} className="text-ui" />}
-                    </TableCell>
-                    <TableCell className="text-sm whitespace-nowrap">{frequencyText(s)}</TableCell>
-                    <TableCell className="max-w-[200px] text-sm text-muted-foreground"><Truncate text={destNames(s, destinations)} /></TableCell>
-                    <TableCell><LastRun s={s} running={running} /></TableCell>
-                    <TableCell className="text-sm whitespace-nowrap text-muted-foreground" title={absTime(s.nextRunAt)}>
-                      {s.enabled ? relTime(s.nextRunAt) : "paused"}
-                    </TableCell>
-                    <TableCell><Switch checked={s.enabled} onCheckedChange={v => onToggle(s, v)} aria-label={`Enable schedule ${s.name}`} /></TableCell>
-                    <TableCell><RowActions s={s} running={running} onEdit={onEdit} onDelete={onDelete} onRun={onRun} /></TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
-        </div>
-      </Card>
+      <div className="hidden overflow-x-auto md:block">
+        <SortableTable
+          label="Backup schedules"
+          rows={schedules}
+          columns={columns}
+          getRowId={s => s.id}
+          rowHeight={60}
+          className="min-w-[900px]"
+        />
+      </div>
 
       <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-card md:hidden">
         {schedules.map(s => {
@@ -126,7 +121,7 @@ export function SchedulesTab({ schedules, destinations, runningIds, onNew, onEdi
                     <Truncate text={s.name} className="text-sm font-medium" />
                     <Truncate text={targetText(s.target, s.targetName)} className="text-xs text-muted-foreground" />
                   </div>
-                  <Switch checked={s.enabled} onCheckedChange={v => onToggle(s, v)} aria-label={`Enable schedule ${s.name}`} />
+                  <SpringSwitch checked={s.enabled} onCheckedChange={v => onToggle(s, v)} label={`Enable schedule ${s.name}`} />
                 </div>
                 <dl className="grid grid-cols-2 gap-x-3 gap-y-2 px-4 text-xs">
                   <div><dt className="text-muted-foreground">When</dt><dd className="text-sm">{frequencyText(s)}</dd></div>

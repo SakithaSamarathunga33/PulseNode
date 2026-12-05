@@ -1,16 +1,15 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { AlertCircle, AlertTriangle, Loader2, Network, Power, PowerOff, RefreshCw, Save } from "lucide-react"
+import { AlertTriangle, Loader2, Network, Power, PowerOff, RefreshCw, Save } from "lucide-react"
 import { toast } from "sonner"
 import { Pill } from "@/components/dashboard/Pill"
 import { ConfirmDialog } from "@/components/pn/ConfirmDialog"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Skeleton } from "@/components/ui/skeleton"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
+import { Banner } from "@/components/pn/Banner"
+import { Field } from "@/components/pn/Field"
 import { API_BASE, nodeApi, type ApiError } from "@/lib/api"
 import { Truncate } from "@/components/pn/Truncate"
 
@@ -154,20 +153,24 @@ export function ProxyCard() {
         </CardHeader>
         <CardContent className="space-y-4">
           {loading && !status ? (
-            <div className="space-y-2" aria-busy="true" aria-label="Loading proxy status">
-              <Skeleton className="h-6 w-48" /><Skeleton className="h-9 w-full max-w-md" />
-            </div>
+            <SkeletonSwap
+              ready={false}
+              label="Proxy status"
+              reserve={68}
+              skeleton={<div className="space-y-2"><div className="h-6 w-48 rounded-md bg-muted" /><div className="h-9 w-full max-w-md rounded-lg bg-muted" /></div>}
+            >
+              {null}
+            </SkeletonSwap>
           ) : (
             <>
               {loadError && (
-                <Alert variant="destructive">
-                  <AlertCircle />
-                  <AlertTitle>Could not load proxy status</AlertTitle>
-                  <AlertDescription className="flex flex-wrap items-center gap-3">
-                    {loadError}
-                    <Button variant="outline" size="sm" onClick={retry}><RefreshCw className="size-3.5" />Retry</Button>
-                  </AlertDescription>
-                </Alert>
+                <Banner
+                  tone="danger"
+                  title="Could not load proxy status"
+                  action={<Button variant="outline" size="sm" onClick={retry}><RefreshCw className="size-3.5" />Retry</Button>}
+                >
+                  {loadError}
+                </Banner>
               )}
               {status && (
                 <>
@@ -179,60 +182,41 @@ export function ProxyCard() {
                   </dl>
 
                   {external && (
-                    <Alert>
-                      <AlertTriangle />
-                      <AlertDescription>
-                        An external Traefik is already routing this server, so PulseNode&apos;s built-in proxy stays off. Apps are exposed through that Traefik.
-                      </AlertDescription>
-                    </Alert>
+                    <Banner tone="neutral" icon={AlertTriangle}>
+                      An external Traefik is already routing this server, so PulseNode&apos;s built-in proxy stays off. Apps are exposed through that Traefik.
+                    </Banner>
                   )}
                   {status.conflict && (
-                    <Alert variant="destructive">
-                      <AlertTriangle />
-                      <AlertTitle>Port conflict</AlertTitle>
-                      <AlertDescription>{status.conflict}</AlertDescription>
-                    </Alert>
+                    <Banner tone="danger" icon={AlertTriangle} title="Port conflict">{status.conflict}</Banner>
                   )}
                   {status.error && (
-                    <Alert variant="destructive">
-                      <AlertCircle />
-                      <AlertDescription>{status.error}</AlertDescription>
-                    </Alert>
+                    <Banner tone="danger">{status.error}</Banner>
                   )}
                   {actionError && (
-                    <Alert variant="destructive" role="alert">
-                      <AlertCircle />
-                      <AlertDescription>{actionError}</AlertDescription>
-                    </Alert>
+                    <Banner tone="danger" role="alert">{actionError}</Banner>
                   )}
 
                   <form
                     onSubmit={e => { e.preventDefault(); if (dirty && !emailInvalid && !busy) void saveEmail() }}
-                    className="space-y-1.5"
+                    className="flex max-w-md items-start gap-2"
                   >
-                    <Label htmlFor="proxy-acme-email">ACME email (Let&apos;s Encrypt)</Label>
-                    <div className="flex max-w-md flex-wrap gap-2">
-                      <Input
+                    <div className="min-w-0 flex-1">
+                      <Field
                         id="proxy-acme-email"
+                        label="ACME email (Let's Encrypt)"
                         type="email"
                         inputMode="email"
                         autoComplete="email"
-                        spellCheck={false}
                         value={email}
-                        onChange={e => setDraft(e.target.value)}
-                        placeholder="you@example.com"
+                        onChange={setDraft}
                         disabled={external}
-                        aria-invalid={emailInvalid}
-                        aria-describedby="proxy-acme-help"
-                        className="h-9 min-w-0 flex-1 basis-48"
+                        error={emailInvalid ? "Enter a valid email address." : null}
+                        hint="Used for certificate expiry notices. Optional, but recommended."
                       />
-                      <Button type="submit" variant="outline" className="h-9" disabled={external || busy || !dirty || emailInvalid}>
-                        {action === "save" ? <Loader2 className="animate-spin" /> : <Save />}Save
-                      </Button>
                     </div>
-                    <p id="proxy-acme-help" className={emailInvalid ? "text-xs text-danger" : "text-xs text-muted-foreground"}>
-                      {emailInvalid ? "Enter a valid email address." : "Used for certificate expiry notices. Optional, but recommended."}
-                    </p>
+                    <Button type="submit" variant="outline" className="mt-5 h-10" disabled={external || busy || !dirty || emailInvalid}>
+                      {action === "save" ? <Loader2 className="animate-spin" /> : <Save />}Save
+                    </Button>
                   </form>
 
                   {!external && (

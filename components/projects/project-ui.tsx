@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { ChevronLeft, ExternalLink } from "lucide-react"
 import { toast } from "sonner"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { Tip } from "@/components/pn/Tip"
 import { Pill } from "@/components/dashboard/Pill"
 import { cn } from "@/lib/utils"
 
@@ -41,23 +41,18 @@ export function StatusPill({ status }: { status: string }) {
 export function DomainLink({ domain }: { domain: string }) {
   if (!domain) return null
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <a
-            href={`https://${domain}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex min-w-0 max-w-[16rem] items-center gap-1 rounded-sm font-mono text-xs text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
-          />
-        }
+    <Tip content={domain} className="max-w-sm break-all font-mono">
+      <a
+        href={`https://${domain}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex min-w-0 max-w-[16rem] items-center gap-1 rounded-sm font-mono text-xs text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
       >
         <span className="truncate">{domain}</span>
         <ExternalLink className="size-3 shrink-0" aria-hidden />
         <span className="sr-only">(opens in a new tab)</span>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-sm break-all font-mono">{domain}</TooltipContent>
-    </Tooltip>
+      </a>
+    </Tip>
   )
 }
 

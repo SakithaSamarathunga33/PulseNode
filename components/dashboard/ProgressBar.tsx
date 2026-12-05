@@ -1,5 +1,6 @@
 "use client"
 
+import { useSegmentMeter } from "@/components/interior/segment-meter"
 import { cn } from "@/lib/utils"
 
 interface ProgressBarProps {
@@ -14,16 +15,30 @@ const FILL = {
   ok: "bg-success", warn: "bg-warning", bad: "bg-danger", info: "bg-info", "": "bg-primary",
 } as const
 
-/** Thin usage bar. With no tone it turns amber at 60% and red at 80% (same thresholds as toneFor across the app). */
+const SEGMENTS = 20
+
+/**
+ * Thin capacity meter on interior `segment-meter` (its hook; the full widget is too tall for table rows).
+ * With no tone it turns amber at 60% and red at 80% (same thresholds as toneFor across the app).
+ */
 export function ProgressBar({ value, tone = "", className, label = "Usage" }: ProgressBarProps) {
-  const t = tone || (value >= 80 ? "bad" : value >= 60 ? "warn" : "ok")
-  const pct = Math.max(0, Math.min(100, value))
+  const pct = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0
+  const { filled } = useSegmentMeter({ value: pct, max: 100, segments: SEGMENTS, warnAt: 0.6, overAt: 0.8 })
+  const t = tone || (pct >= 80 ? "bad" : pct >= 60 ? "warn" : "ok")
   return (
     <div
-      role="progressbar" aria-label={label} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}
-      className={cn("h-1.5 overflow-hidden rounded-full bg-muted ring-1 ring-inset ring-border/60", className)}
+      role="meter" aria-label={label} aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}
+      aria-valuetext={`${Math.round(pct)} percent`}
+      className={cn("grid h-1.5 gap-px", className)}
+      style={{ gridTemplateColumns: `repeat(${SEGMENTS}, minmax(0, 1fr))` }}
     >
-      <div className={cn("h-full rounded-full transition-[width] duration-500 ease-out", FILL[t as keyof typeof FILL])} style={{ width: `${pct}%` }} />
+      {Array.from({ length: SEGMENTS }, (_, i) => (
+        <span
+          key={i}
+          aria-hidden
+          className={cn("rounded-[1px] transition-colors duration-300", i < filled ? FILL[t as keyof typeof FILL] : "bg-muted")}
+        />
+      ))}
     </div>
   )
 }

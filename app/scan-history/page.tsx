@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react"
 import { toast } from "sonner"
 import {
-  ShieldCheck, ShieldAlert, AlertTriangle, AlertCircle, Info, Package, Play, Eye, Download, RotateCcw,
+  ShieldCheck, ShieldAlert, AlertTriangle, Info, Package, Play, Eye, Download, RotateCcw,
   CheckCircle2, XCircle, Loader2, ScanSearch, CircleSlash, BarChart3,
 } from "lucide-react"
 import { nodeApi } from "@/lib/api"
@@ -16,15 +16,15 @@ import { SummaryStrip } from "@/components/pn/SummaryStrip"
 import { Pill } from "@/components/dashboard/Pill"
 import { VulnBar } from "@/components/dashboard/VulnBar"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Card } from "@/components/ui/card"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Skeleton } from "@/components/ui/skeleton"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Banner } from "@/components/pn/Banner"
+import { Field } from "@/components/pn/Field"
+import { Tip } from "@/components/pn/Tip"
+import { Modal } from "@/components/interior/modal"
+import { Drawer } from "@/components/interior/drawer"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
+import { SortableTable, useSortableRows, type SortableColumn, type SortState } from "@/components/interior/sortable-table"
+import { Pagination } from "@/components/interior/pagination"
 import { Truncate } from "@/components/pn/Truncate"
 import { BarChart } from "@/components/charts/bar-chart"
 import { Bar } from "@/components/charts/bar"
@@ -128,17 +128,12 @@ function RowActions({ scan, busy, onView, onDownload, onRescan }: {
   onView: () => void; onDownload: () => void; onRescan: () => void
 }) {
   const btn = (label: string, icon: React.ReactNode, onClick: () => void, disabled?: boolean) => (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button variant="ghost" size="icon-sm" aria-label={`${label} ${scan.id}`} disabled={disabled}
-            onClick={e => { e.stopPropagation(); onClick() }} />
-        }
-      >
+    <Tip content={label}>
+      <Button variant="ghost" size="icon-sm" aria-label={`${label} ${scan.id}`} disabled={disabled}
+        onClick={e => { e.stopPropagation(); onClick() }}>
         {icon}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+      </Button>
+    </Tip>
   )
   return (
     <div className="flex justify-end gap-0.5">
@@ -149,11 +144,33 @@ function RowActions({ scan, busy, onView, onDownload, onRescan }: {
   )
 }
 
-const STICKY = "sticky right-0 bg-card shadow-[-1px_0_0_var(--border)]"
+const PAGE_SIZE = 25
+/** Placeholder id of the in-flight scan's row (the server runs one scan at a time). */
+const RUNNING_ID = "__running__"
+
+/** Sort keys, shared by the table and the pre-pagination sort. */
+const SCAN_VALUE: Record<string, (s: ScanRow) => string | number> = {
+  id: s => s.id,
+  image: s => s.image,
+  scanner: s => s.scanner,
+  status: s => s.status,
+  started: s => s.started,
+  duration: s => s.duration,
+  findings: s => s.crit * 1e9 + s.high * 1e6 + s.med * 1e3 + s.low,
+}
+const scanValue = (s: ScanRow, id: string) => SCAN_VALUE[id]?.(s)
+const scanId = (s: ScanRow) => s.id
+
+/** Reserved placeholder while a section loads (interior skeleton-swap). */
+function Loading({ height }: { height: number }) {
+  return <SkeletonSwap ready={false} reserve={height} lines={Math.max(1, Math.floor(height / 28))} lineHeight={28}>{null}</SkeletonSwap>
+}
 
 export default function ScanHistoryPage() {
   const [selectedScan, setSelectedScan] = useState<ScanRow | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [sort, setSort] = useState<SortState | null>(null)
+  const [page, setPage] = useState(1)
   const [search, setSearch] = useState("")
   const [scans, setScans] = useState<ScanRow[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -164,6 +181,7 @@ export default function ScanHistoryPage() {
   const [scanning, setScanning] = useState<string | null>(null)
   const [scanError, setScanError] = useState<string | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  const targetRef = useRef<HTMLInputElement>(null)
   useSlashFocus(searchRef)
 
   const loadScans = useCallback(() => {
@@ -240,6 +258,48 @@ export default function ScanHistoryPage() {
 
   const runningRow = scanning && (!search || scanning.toLowerCase().includes(search.trim().toLowerCase())) ? scanning : null
 
+  // Sort the whole filtered list, then page it; the in-flight scan stays pinned on top of page 1.
+  const { ordered } = useSortableRows({ rows: filteredScans, getRowId: scanId, getValue: scanValue, sort })
+  const pageCount = Math.max(1, Math.ceil(ordered.length / PAGE_SIZE))
+  const currentPage = Math.min(page, pageCount)
+  const pageRows = ordered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE).map(o => o.row)
+  const tableRows: ScanRow[] = runningRow && currentPage === 1
+    ? [{ id: RUNNING_ID, image: runningRow, scanner: "Trivy", started: "just now", duration: "—", status: "running", crit: 0, high: 0, med: 0, low: 0 }, ...pageRows]
+    : pageRows
+
+  const columns: SortableColumn<ScanRow>[] = [
+    {
+      id: "id", header: "Scan ID", width: "minmax(0,0.9fr)", value: SCAN_VALUE.id,
+      cell: s => s.id === RUNNING_ID
+        ? <span className="font-mono text-xs text-muted-foreground">—</span>
+        : (
+          <button type="button" onClick={() => openSheet(s)} className="max-w-full truncate rounded-sm font-mono text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50">
+            {s.id}
+          </button>
+        ),
+    },
+    { id: "image", header: "Image", width: "minmax(0,1.6fr)", value: SCAN_VALUE.image, cell: s => <Truncate mono text={s.image} className="text-xs text-foreground" /> },
+    { id: "scanner", header: "Scanner", width: "96px", value: SCAN_VALUE.scanner, cell: s => <span className="text-xs">{s.scanner}</span> },
+    { id: "status", header: "Status", width: "136px", value: SCAN_VALUE.status, cell: s => <StatusPill status={s.status} /> },
+    { id: "started", header: "Started", width: "minmax(0,0.8fr)", value: SCAN_VALUE.started, cell: s => <Truncate text={s.started} /> },
+    { id: "duration", header: "Duration", width: "88px", align: "end", numeric: true, value: SCAN_VALUE.duration, cell: s => <span className="font-mono">{s.duration}</span> },
+    {
+      id: "findings", header: "Findings", width: "minmax(0,1fr)", value: SCAN_VALUE.findings,
+      cell: s => s.id === RUNNING_ID
+        ? <span className="text-xs">Scanning…</span>
+        : total(s) > 0
+          ? <VulnBar v={{ crit: s.crit, high: s.high, med: s.med, low: s.low }} />
+          : <Truncate text={s.status === "done" ? "No findings" : s.message ?? ""} className="text-xs text-muted-foreground" />,
+    },
+    {
+      id: "actions", header: "Actions", width: "112px", align: "end", sortable: false,
+      cell: s => s.id === RUNNING_ID ? null : (
+        <RowActions scan={s} busy={!!scanning}
+          onView={() => openSheet(s)} onDownload={() => download(s)} onRescan={() => void runScan(s.image, false)} />
+      ),
+    },
+  ]
+
   return (
     <>
       <PageHeader
@@ -263,25 +323,22 @@ export default function ScanHistoryPage() {
       />
       <PageBody>
         {loadError && (
-          <Alert variant="destructive">
-            <AlertCircle />
-            <AlertTitle>Could not load scan history</AlertTitle>
-            <AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              {loadError}
-              <Button variant="outline" size="xs" onClick={() => void loadScans()}>Retry</Button>
-            </AlertDescription>
-          </Alert>
+          <Banner
+            tone="danger"
+            title="Could not load scan history"
+            action={<Button variant="outline" size="xs" onClick={() => void loadScans()}>Retry</Button>}
+          >
+            {loadError}
+          </Banner>
         )}
         {scanner && !scanner.trivy && (
-          <Alert>
-            <CircleSlash />
-            <AlertTitle>Vulnerability scanner not installed</AlertTitle>
-            <AlertDescription>This PulseNode image has no Trivy, so scans cannot run. Update PulseNode to get the built-in scanner. No results are ever estimated.</AlertDescription>
-          </Alert>
+          <Banner tone="warning" icon={CircleSlash} title="Vulnerability scanner not installed">
+            This PulseNode image has no Trivy, so scans cannot run. Update PulseNode to get the built-in scanner. No results are ever estimated.
+          </Banner>
         )}
 
         {scans === null && !loadError ? (
-          <Skeleton className="h-[112px] rounded-xl" />
+          <Loading height={112} />
         ) : (
           <SummaryStrip
             aria-label="Open findings by severity"
@@ -301,6 +358,7 @@ export default function ScanHistoryPage() {
             <h2 id="sh-table" className="text-lg font-semibold">Scans</h2>
             <div className="relative w-full max-w-[280px]">
               <SearchInput
+                shortcut="/"
                 ref={searchRef}
                 className="max-w-none"
                 value={search}
@@ -308,12 +366,11 @@ export default function ScanHistoryPage() {
                 placeholder="Search image or scan ID"
                 aria-label="Search scans"
               />
-              <kbd className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border bg-muted px-1.5 font-mono text-2xs text-muted-foreground sm:block">/</kbd>
             </div>
           </div>
 
           {scans === null && !loadError ? (
-            <Skeleton className="h-48 rounded-xl" />
+            <Loading height={192} />
           ) : filteredScans.length === 0 && !runningRow ? (
             <EmptyState
               icon={ScanSearch}
@@ -325,7 +382,7 @@ export default function ScanHistoryPage() {
             <>
               <Card className="gap-0 py-0 md:hidden">
                 <ul className="divide-y" aria-label="Scans">
-                  {runningRow && (
+                  {runningRow && currentPage === 1 && (
                     <li className="space-y-2 p-4">
                       <div className="flex items-center gap-2">
                         <Package className="size-3.5 shrink-0 text-muted-foreground" />
@@ -335,7 +392,7 @@ export default function ScanHistoryPage() {
                       <p className="text-xs text-muted-foreground">Scanning…</p>
                     </li>
                   )}
-                  {filteredScans.map(scan => (
+                  {pageRows.map(scan => (
                     <li key={scan.id} className="space-y-3 p-4">
                       <div className="flex items-center gap-2">
                         <Package className="size-3.5 shrink-0 text-muted-foreground" />
@@ -356,134 +413,95 @@ export default function ScanHistoryPage() {
                 </ul>
               </Card>
 
-              <Card className="hidden gap-0 overflow-hidden py-0 md:block">
-                <div className="overflow-x-auto">
-                  <Table className="min-w-[1080px]">
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Scan ID</TableHead>
-                        <TableHead>Image</TableHead>
-                        <TableHead>Scanner</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Started</TableHead>
-                        <TableHead className="text-right">Duration</TableHead>
-                        <TableHead>Findings</TableHead>
-                        <TableHead className={`${STICKY} text-right`}>Actions</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {runningRow && (
-                        <TableRow className="h-[50px]">
-                          <TableCell className="font-mono text-xs text-muted-foreground">—</TableCell>
-                          <TableCell><Truncate mono text={runningRow} className="max-w-[320px] text-xs" /></TableCell>
-                          <TableCell className="text-xs text-muted-foreground">Trivy</TableCell>
-                          <TableCell><StatusPill status="running" /></TableCell>
-                          <TableCell className="text-muted-foreground">just now</TableCell>
-                          <TableCell className="text-right text-muted-foreground">—</TableCell>
-                          <TableCell className="text-xs text-muted-foreground">Scanning…</TableCell>
-                          <TableCell className={STICKY} />
-                        </TableRow>
-                      )}
-                      {filteredScans.map(scan => (
-                        <TableRow key={scan.id} className="h-[50px] cursor-pointer" onClick={() => openSheet(scan)}>
-                          <TableCell className="font-mono text-xs text-muted-foreground">{scan.id}</TableCell>
-                          <TableCell>
-                            <Truncate mono text={scan.image} className="max-w-[320px] text-xs" />
-                          </TableCell>
-                          <TableCell className="text-xs whitespace-nowrap text-muted-foreground">{scan.scanner}</TableCell>
-                          <TableCell><StatusPill status={scan.status} /></TableCell>
-                          <TableCell className="whitespace-nowrap text-muted-foreground">{scan.started}</TableCell>
-                          <TableCell className="text-right font-mono tabular-nums text-muted-foreground">{scan.duration}</TableCell>
-                          <TableCell>
-                            {total(scan) > 0
-                              ? <VulnBar v={{ crit: scan.crit, high: scan.high, med: scan.med, low: scan.low }} />
-                              : <Truncate text={scan.status === "done" ? "No findings" : scan.message ?? ""} className="max-w-[220px] text-xs text-muted-foreground" />}
-                          </TableCell>
-                          <TableCell className={STICKY}>
-                            <RowActions scan={scan} busy={!!scanning}
-                              onView={() => openSheet(scan)} onDownload={() => download(scan)} onRescan={() => void runScan(scan.image, false)} />
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+              <div className="hidden overflow-x-auto md:block">
+                <SortableTable
+                  label="Scans"
+                  rows={tableRows}
+                  columns={columns}
+                  getRowId={scanId}
+                  getRowLabel={s => s.image}
+                  sort={sort}
+                  onSortChange={next => { setSort(next); setPage(1) }}
+                  rowHeight={52}
+                  className="min-w-[1080px]"
+                />
+              </div>
+              {pageCount > 1 && (
+                <div className="flex justify-center">
+                  <Pagination label="Scan pages" count={pageCount} page={currentPage} onPageChange={setPage} />
                 </div>
-              </Card>
+              )}
             </>
           )}
         </section>
       </PageBody>
 
-      <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-        <SheetContent side="right" className="overflow-y-auto sm:max-w-md">
-          <SheetHeader>
-            <SheetTitle>Scan report</SheetTitle>
-            <SheetDescription className="space-y-0.5">
-              <span className="block font-mono text-xs">{selectedScan?.id ?? "—"}</span>
-              <Truncate mono text={selectedScan?.image ?? ""} className="text-xs" />
-            </SheetDescription>
-          </SheetHeader>
-          {selectedScan && (
-            <div className="space-y-4 px-4 pb-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <StatusPill status={selectedScan.status} />
-                <span className="text-xs text-muted-foreground">
-                  {selectedScan.scanner} · {selectedScan.started} · <span className="font-mono tabular-nums">{selectedScan.duration}</span>
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                {SEVERITIES.map(sv => <SevTile key={sv.key} label={sv.label} value={selectedScan[sv.key]} color={sv.color} />)}
-              </div>
-              {selectedScan.message && (
-                <Alert variant={selectedScan.status === "failed" ? "destructive" : "default"}>
-                  <AlertDescription className="font-mono text-xs break-words">{selectedScan.message}</AlertDescription>
-                </Alert>
-              )}
-              <p className="text-xs text-muted-foreground">PulseNode keeps the severity counts of each scan, not the individual CVEs. Re-scan to refresh them.</p>
-              <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
-                <Button variant="outline" disabled={!!scanning}
-                  onClick={() => { setSheetOpen(false); void runScan(selectedScan.image, false) }}>
-                  <RotateCcw className="size-4" />Re-scan
-                </Button>
-                <Button onClick={() => download(selectedScan)}><Download className="size-4" />Export report</Button>
-              </div>
+      <Drawer
+        open={sheetOpen}
+        onOpenChange={setSheetOpen}
+        title="Scan report"
+        description={selectedScan ? `${selectedScan.id} · ${selectedScan.image}` : "—"}
+        width={448}
+        bodyClassName="px-4 py-4"
+      >
+        {selectedScan && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusPill status={selectedScan.status} />
+              <span className="text-xs text-muted-foreground">
+                {selectedScan.scanner} · {selectedScan.started} · <span className="font-mono tabular-nums">{selectedScan.duration}</span>
+              </span>
             </div>
-          )}
-        </SheetContent>
-      </Sheet>
-
-      <Dialog open={scanModalOpen} onOpenChange={setScanModalOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Scan an image</DialogTitle>
-            <DialogDescription>Trivy checks OS packages and language dependencies against current advisories. Only one scan runs at a time.</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label htmlFor="scan-target">Image reference</Label>
-            <Input
-              id="scan-target"
-              autoFocus
-              value={scanTarget}
-              onChange={e => setScanTarget(e.target.value)}
-              onKeyDown={e => { if (e.key === "Enter") void runScan(scanTarget, true) }}
-              placeholder="nginx:latest"
-              className="font-mono"
-            />
+            <div className="grid grid-cols-2 gap-2">
+              {SEVERITIES.map(sv => <SevTile key={sv.key} label={sv.label} value={selectedScan[sv.key]} color={sv.color} />)}
+            </div>
+            {selectedScan.message && (
+              <Banner tone={selectedScan.status === "failed" ? "danger" : "neutral"}>
+                <span className="font-mono text-xs break-words">{selectedScan.message}</span>
+              </Banner>
+            )}
+            <p className="text-xs text-muted-foreground">PulseNode keeps the severity counts of each scan, not the individual CVEs. Re-scan to refresh them.</p>
+            <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
+              <Button variant="outline" disabled={!!scanning}
+                onClick={() => { setSheetOpen(false); void runScan(selectedScan.image, false) }}>
+                <RotateCcw className="size-4" />Re-scan
+              </Button>
+              <Button onClick={() => download(selectedScan)}><Download className="size-4" />Export report</Button>
+            </div>
           </div>
-          {scanError && (
-            <Alert variant="destructive">
-              <AlertDescription>{scanError}</AlertDescription>
-            </Alert>
-          )}
-          <DialogFooter>
+        )}
+      </Drawer>
+
+      <Modal
+        open={scanModalOpen}
+        onClose={() => setScanModalOpen(false)}
+        title="Scan an image"
+        description="Trivy checks OS packages and language dependencies against current advisories. Only one scan runs at a time."
+        initialFocusRef={targetRef}
+        footer={
+          <>
             <Button variant="outline" onClick={() => setScanModalOpen(false)}>Cancel</Button>
-            <Button onClick={() => void runScan(scanTarget, true)} disabled={!!scanning || !scanTarget.trim()}>
+            <Button type="submit" form="scan-form" disabled={!!scanning || !scanTarget.trim()}>
               {scanning && <Loader2 className="size-4 animate-spin" />}
               Start scan
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </>
+        }
+      >
+        {/* A form so Enter in the field starts the scan, as before. */}
+        <form id="scan-form" className="space-y-2" onSubmit={e => { e.preventDefault(); void runScan(scanTarget, true) }}>
+          <Field
+            id="scan-target"
+            label="Image reference"
+            value={scanTarget}
+            onChange={setScanTarget}
+            inputRef={targetRef}
+            hint="e.g. nginx:latest"
+            className="[&_input]:font-mono"
+          />
+          {scanError && <Banner tone="danger">{scanError}</Banner>}
+        </form>
+      </Modal>
     </>
   )
 }

@@ -5,7 +5,7 @@ import { AlertTriangle, CircleCheck, Copy, RefreshCw } from "lucide-react"
 import { toast } from "sonner"
 import { Pill } from "@/components/dashboard/Pill"
 import { Button } from "@/components/ui/button"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { Tip } from "@/components/pn/Tip"
 import { nodeApi } from "@/lib/api"
 import { cn, copyText } from "@/lib/utils"
 
@@ -141,22 +141,17 @@ export function WildcardFix({ expectedIp, className }: { expectedIp: string; cla
         <code className="rounded bg-muted px-1 font-mono tabular-nums">{expectedIp || "<this server's IP>"}</code>{" "}
         (a wildcard, once) at your DNS provider. Proxied through Cloudflare is fine.
       </p>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Copy DNS fix instructions"
-              onClick={async () => { if (await copyText(text)) toast.success("DNS instructions copied") }}
-            />
-          }
+      <Tip content="Copy">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Copy DNS fix instructions"
+          onClick={async () => { if (await copyText(text)) toast.success("DNS instructions copied") }}
         >
           <Copy />
-        </TooltipTrigger>
-        <TooltipContent>Copy</TooltipContent>
-      </Tooltip>
+        </Button>
+      </Tip>
     </div>
   )
 }
@@ -171,16 +166,11 @@ export function WildcardInline({ host }: { host: string }) {
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="text-xs text-muted-foreground">Wildcard DNS</span>
         <WildcardChip loading={w.loading} data={w.data} error={w.error} />
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button type="button" variant="ghost" size="icon-xs" onClick={w.recheck} disabled={w.loading} aria-label={`Re-check wildcard DNS for ${host}`} />
-            }
-          >
+        <Tip content="Re-check">
+          <Button type="button" variant="ghost" size="icon-xs" onClick={w.recheck} disabled={w.loading} aria-label={`Re-check wildcard DNS for ${host}`}>
             <RefreshCw className={w.loading ? "animate-spin" : ""} />
-          </TooltipTrigger>
-          <TooltipContent>Re-check</TooltipContent>
-        </Tooltip>
+          </Button>
+        </Tip>
         {w.data?.status === "error" && w.data.message && <span className="text-xs text-muted-foreground">{w.data.message}</span>}
         {w.error && !w.data && <span className="text-xs text-muted-foreground">{w.error}</span>}
       </div>
@@ -207,24 +197,26 @@ export function WildcardHint({ domain, className }: { domain: string; className?
           <Button type="button" variant="ghost" size="xs" onClick={w.recheck}><RefreshCw />Retry</Button>
         </p>
       ) : d && (d.status === "ok" || d.status === "proxied") ? (
-        <p className="flex flex-wrap items-center gap-1.5 text-xs text-success">
+        <p className="flex items-center gap-1.5 text-xs text-success">
           <CircleCheck className="size-3.5 shrink-0" aria-hidden />
-          {d.status === "proxied" ? "DNS looks good (proxied through Cloudflare)." : "DNS looks good: this domain points to your server."}
+          <span className="min-w-0">{d.status === "proxied" ? "DNS looks good (proxied through Cloudflare)." : "DNS looks good: this domain points to your server."}</span>
           <Button type="button" variant="ghost" size="icon-xs" onClick={w.recheck} disabled={w.loading} aria-label="Re-check DNS"><RefreshCw className={w.loading ? "animate-spin" : ""} /></Button>
         </p>
       ) : bad && d ? (
         <>
-          <p className="flex flex-wrap items-center gap-1.5 text-xs text-warning">
+          <p className="flex items-center gap-1.5 text-xs text-warning">
             <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
-            {d.status === "missing" ? "No wildcard DNS record found for this domain yet." : "This domain does not point to your server."}
-            <span className="text-muted-foreground">You can still continue.</span>
+            <span className="min-w-0">
+              {d.status === "missing" ? "No wildcard DNS record found for this domain yet." : "This domain does not point to your server."}
+              {" "}<span className="text-muted-foreground">You can still continue.</span>
+            </span>
             <Button type="button" variant="ghost" size="icon-xs" onClick={w.recheck} disabled={w.loading} aria-label="Re-check DNS"><RefreshCw className={w.loading ? "animate-spin" : ""} /></Button>
           </p>
           <WildcardFix expectedIp={d.expectedIp} />
         </>
       ) : d ? (
-        <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-          <AlertTriangle className="size-3.5 shrink-0" aria-hidden />{d.message || "Could not check DNS."}
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <AlertTriangle className="size-3.5 shrink-0" aria-hidden /><span className="min-w-0">{d.message || "Could not check DNS."}</span>
           <Button type="button" variant="ghost" size="icon-xs" onClick={w.recheck} disabled={w.loading} aria-label="Re-check DNS"><RefreshCw className={w.loading ? "animate-spin" : ""} /></Button>
         </p>
       ) : null}

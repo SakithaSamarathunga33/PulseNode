@@ -9,10 +9,10 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { Tip } from "@/components/pn/Tip"
 import { Pill } from "@/components/dashboard/Pill"
 import { DbIcon } from "@/components/dashboard/DbIcon"
-import { toneFor, TONE_BG } from "@/components/containers/utils"
+import { ProgressBar } from "@/components/dashboard/ProgressBar"
 import { cn, copyText } from "@/lib/utils"
 import type { Database } from "@/lib/types"
 import { DatabaseWorkspace, type WorkspaceTab } from "./DatabaseWorkspace"
@@ -53,19 +53,14 @@ function IconAction({ label, onClick, danger, children }: {
   label: string; onClick: () => void; danger?: boolean; children: React.ReactNode
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost" size="icon-sm" onClick={onClick} aria-label={label}
-            className={cn(danger && "text-danger hover:bg-danger/12 hover:text-danger")}
-          />
-        }
+    <Tip content={label}>
+      <Button
+        variant="ghost" size="icon-sm" onClick={onClick} aria-label={label}
+        className={cn(danger && "text-danger hover:bg-danger/12 hover:text-danger")}
       >
         {children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+      </Button>
+    </Tip>
   )
 }
 
@@ -76,9 +71,7 @@ function ConnCell({ db }: { db: Database }) {
       <span className="font-mono text-xs whitespace-nowrap tabular-nums">
         {db.conns > 0 ? db.conns : "—"}<span className="text-muted-foreground"> / {db.maxConns}</span>
       </span>
-      <span className="inline-block h-1 w-10 overflow-hidden rounded-full bg-muted" aria-hidden>
-        <span className={cn("block h-full rounded-full", TONE_BG[toneFor(pct)])} style={{ width: `${Math.min(100, pct)}%` }} />
-      </span>
+      <ProgressBar value={pct} className="w-10" label={`${db.name} connections used of the engine default limit`} />
     </div>
   )
 }
@@ -98,25 +91,20 @@ function EndpointButton({ db }: { db: Database }) {
   const ep = `${db.host}:${db.port}`
   const later = useTimeouts()
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <button
-            type="button"
-            aria-label={`Copy endpoint ${ep}`}
-            onClick={async () => {
-              if (await copyText(ep)) { setCopied(true); toast.success("Endpoint copied"); later(() => setCopied(false), 1600) }
-              else toast.error("Copy failed")
-            }}
-            className="inline-flex max-w-[210px] items-center gap-1.5 rounded-sm font-mono text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2"
-          />
-        }
+    <Tip content={<span className="flex flex-col items-start gap-0.5"><span>Copy endpoint</span><span className="font-mono break-all">{ep}</span></span>}>
+      <button
+        type="button"
+        aria-label={`Copy endpoint ${ep}`}
+        onClick={async () => {
+          if (await copyText(ep)) { setCopied(true); toast.success("Endpoint copied"); later(() => setCopied(false), 1600) }
+          else toast.error("Copy failed")
+        }}
+        className="inline-flex max-w-[210px] items-center gap-1.5 rounded-sm font-mono text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2"
       >
         <span className="truncate">{ep}</span>
         {copied ? <Check className="size-3 shrink-0 text-success" /> : <Copy className="size-3 shrink-0" />}
-      </TooltipTrigger>
-      <TooltipContent className="flex-col items-start gap-0.5"><span>Copy endpoint</span><span className="font-mono break-all">{ep}</span></TooltipContent>
-    </Tooltip>
+      </button>
+    </Tip>
   )
 }
 

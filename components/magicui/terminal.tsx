@@ -12,8 +12,9 @@ import {
   useState,
 } from "react"
 
-import { ArrowDownToLine, Check, Copy, SquareTerminal, WrapText } from "lucide-react"
+import { Check, Copy, SquareTerminal, WrapText } from "lucide-react"
 
+import { NewItemsPill, useNewItems } from "@/components/interior/new-items-pill"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
@@ -179,7 +180,7 @@ export const TypingAnimation = ({
 // title + toolbar) around a scrollable body. Unlike `Terminal`, it does no
 // sequencing/typing — use it to wrap live, streaming content (e.g. real-time
 // build logs). It owns auto-scroll: it follows new output until the user
-// scrolls up, then shows a "Latest" button to resume.
+// scrolls up, then an interior `new-items-pill` counts the lines that arrive and jumps back to the end.
 //
 // The surface is dark in BOTH themes, using terminal tokens (--t-*, see app/theme.css) that
 // children can use too, e.g. `text-[var(--t-err)]`.
@@ -188,7 +189,8 @@ interface TerminalWindowProps {
   title?: React.ReactNode
   className?: string
   bodyClassName?: string
-  bodyRef?: React.Ref<HTMLDivElement>
+  /** Lines shown, for the new-lines pill. Defaults to the number of children. */
+  itemCount?: number
 }
 
 export const TerminalWindow = ({
@@ -196,20 +198,20 @@ export const TerminalWindow = ({
   title,
   className,
   bodyClassName,
-  bodyRef,
+  itemCount,
 }: TerminalWindowProps) => {
   const innerRef = useRef<HTMLDivElement | null>(null)
   const stick = useRef(true)
-  const [following, setFollowing] = useState(true)
+  const news = useNewItems<HTMLDivElement>({ itemCount: itemCount ?? Children.count(children), anchor: "bottom" })
+  const newsRef = news.scrollProps.ref
   const [wrap, setWrap] = useState(true)
   const [copied, setCopied] = useState(false)
   const later = useTimeouts()
 
   const setRefs = useCallback((el: HTMLDivElement | null) => {
     innerRef.current = el
-    if (typeof bodyRef === "function") bodyRef(el)
-    else if (bodyRef) (bodyRef as React.MutableRefObject<HTMLDivElement | null>).current = el
-  }, [bodyRef])
+    newsRef.current = el
+  }, [newsRef])
 
   const scrollToEnd = () => {
     const el = innerRef.current
@@ -226,13 +228,11 @@ export const TerminalWindow = ({
     if (!el) return
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24
     stick.current = atBottom
-    setFollowing(prev => (prev === atBottom ? prev : atBottom))
   }
 
   const resume = () => {
     stick.current = true
-    setFollowing(true)
-    scrollToEnd()
+    news.jump()
   }
 
   const copy = async () => {
@@ -301,17 +301,7 @@ export const TerminalWindow = ({
       >
         {children}
       </div>
-      {!following && (
-        <Button
-          type="button"
-          size="xs"
-          onClick={resume}
-          className="absolute right-4 bottom-4 gap-1 bg-[var(--t-fg)] text-[var(--t-bg)] shadow-pop hover:bg-[var(--t-fg)]/90"
-        >
-          <ArrowDownToLine className="size-3.5" />
-          Latest
-        </Button>
-      )}
+      <NewItemsPill anchor="bottom" count={news.unread} onJump={resume} label={n => `${n} new ${n === 1 ? "line" : "lines"}`} />
     </div>
   )
 }

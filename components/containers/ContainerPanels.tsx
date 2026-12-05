@@ -2,22 +2,19 @@
 
 import { useTimeouts } from "@/lib/use-timeouts"
 import { useState, useRef, useEffect, useCallback, useMemo } from "react"
-import { FileText, Pause, Play, RefreshCw, Terminal, Trash2, Loader2, CornerDownLeft, ArrowUp } from "lucide-react"
+import { Pause, Play, RefreshCw, Trash2, Loader2, CornerDownLeft, ArrowUp } from "lucide-react"
 import { toast } from "sonner"
 import { nodeApi } from "@/lib/api"
 import type { Container } from "@/lib/types"
 import { TerminalWindow } from "@/components/magicui/terminal"
 import { LiveBadge } from "@/components/pn/LiveBadge"
 import { SearchInput } from "@/components/pn/SearchInput"
-import { Truncate } from "@/components/pn/Truncate"
+import { Segmented } from "@/components/pn/Segmented"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { cn } from "@/lib/utils"
 
-const TAIL_OPTIONS = [100, 200, 500, 1000].map(n => ({ value: String(n), label: `${n} lines` }))
+const TAIL_OPTIONS = [100, 200, 500, 1000].map(n => ({ value: String(n), label: n === 1000 ? "1k" : String(n) }))
 
 type Level = "error" | "warn" | "debug" | "info"
 const levelOf = (line: string): Level =>
@@ -41,7 +38,7 @@ const Kbd = ({ children }: { children: React.ReactNode }) => (
   <kbd className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border bg-muted px-1 font-mono text-2xs text-foreground">{children}</kbd>
 )
 
-/** Body of the Logs drawer: polls `docker logs` every 5s; filter, pause, clear and level colouring are client-side. */
+/** Body of the Logs drawer (title comes from the drawer): polls `docker logs` every 5s; filter, pause, clear and level colouring are client-side. */
 export function LogsPanel({ container }: { container: Container }) {
   const [logs, setLogs]       = useState("")
   const [loading, setLoading] = useState(true)
@@ -95,24 +92,11 @@ export function LogsPanel({ container }: { container: Container }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <SheetHeader className="border-b pr-14">
-        <SheetTitle className="flex items-center gap-2 font-mono text-sm">
-          <FileText className="size-4 text-[var(--hue,var(--primary))]" />
-          <Truncate text={container.name} />
-        </SheetTitle>
-        <SheetDescription className="font-mono text-2xs">docker logs --follow --tail {tail}</SheetDescription>
-      </SheetHeader>
-
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
         <LiveBadge stale={paused || !running}>{paused ? "Paused" : running ? "Live · every 5s" : "Stopped"}</LiveBadge>
+        <span className="font-mono text-2xs text-muted-foreground">docker logs --follow --tail {tail}</span>
         <span className="flex-1" />
-        <Label htmlFor="log-tail" className="sr-only">Lines to load</Label>
-        <Select value={String(tail)} onValueChange={v => setTail(Number(v))} items={TAIL_OPTIONS}>
-          <SelectTrigger id="log-tail" size="sm" className="w-[7.5rem] font-mono text-xs"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {TAIL_OPTIONS.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
-          </SelectContent>
-        </Select>
+        <Segmented aria-label="Lines to load" value={String(tail)} onChange={v => setTail(Number(v))} options={TAIL_OPTIONS} />
         <Button variant="ghost" size="icon-sm" aria-label="Reload logs" onClick={() => { setLoading(true); setClearedAt(0); fetchLogs(true) }}>
           <RefreshCw className="size-4" />
         </Button>
@@ -154,7 +138,7 @@ export function LogsPanel({ container }: { container: Container }) {
 
 type TermLine = { type: "cmd" | "out" | "err" | "sys"; text: string }
 
-/** Body of the Shell drawer (one-shot `docker exec` per command, with ↑/↓ history). */
+/** Body of the Shell drawer (title comes from the drawer; one-shot `docker exec` per command, with ↑/↓ history). */
 export function TerminalPanel({ container }: { container: Container }) {
   const later = useTimeouts()
   const [lines, setLines]   = useState<TermLine[]>([
@@ -165,6 +149,8 @@ export function TerminalPanel({ container }: { container: Container }) {
   const [history, setHistory] = useState<string[]>([])
   const [hi, setHi]         = useState(-1)
   const inputRef            = useRef<HTMLInputElement>(null)
+  // The drawer focuses its first control after mounting the body, so take focus back for the prompt.
+  useEffect(() => { later(() => inputRef.current?.focus(), 0) }, [later])
 
   const run = async () => {
     const trimmed = cmd.trim()
@@ -202,17 +188,11 @@ export function TerminalPanel({ container }: { container: Container }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <SheetHeader className="border-b pr-14">
-        <SheetTitle className="flex items-center gap-2 font-mono text-sm">
-          <Terminal className="size-4 text-[var(--hue,var(--primary))]" />
-          <Truncate text={container.name} />
-          <span className="shrink-0 font-sans font-normal text-muted-foreground">· /bin/sh</span>
-        </SheetTitle>
-        <SheetDescription className="flex items-center gap-3 text-xs">
-          <LiveBadge stale={running}>{running ? "Running…" : "Ready"}</LiveBadge>
-          <Button variant="ghost" size="xs" onClick={() => setLines([{ type: "sys", text: "Session cleared." }])}>Clear</Button>
-        </SheetDescription>
-      </SheetHeader>
+      <div className="flex items-center gap-3 border-b px-4 py-2 text-xs">
+        <LiveBadge stale={running}>{running ? "Running…" : "Ready"}</LiveBadge>
+        <span className="flex-1" />
+        <Button variant="ghost" size="xs" onClick={() => setLines([{ type: "sys", text: "Session cleared." }])}>Clear</Button>
+      </div>
 
       <div className="min-h-0 flex-1 p-3 pb-2" onClick={() => inputRef.current?.focus()}>
         <TerminalWindow title={`docker exec -it ${container.name} sh`} className="h-full">
@@ -238,7 +218,7 @@ export function TerminalPanel({ container }: { container: Container }) {
       </div>
 
       <div className="flex items-center gap-2 border-t px-4 py-3">
-        <Label htmlFor="shell-cmd" className="sr-only">Command</Label>
+        <label htmlFor="shell-cmd" className="sr-only">Command</label>
         <span className="font-mono text-sm font-semibold text-[var(--hue-fg,var(--primary))]" aria-hidden>$</span>
         <Input
           id="shell-cmd"

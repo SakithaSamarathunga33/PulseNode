@@ -7,9 +7,9 @@ import { PageBody, PageHeader } from "@/components/pn/PageHeader"
 import { ConfirmDialog } from "@/components/pn/ConfirmDialog"
 import { ViewNav } from "@/components/pn/ViewNav"
 import { SummaryStrip } from "@/components/pn/SummaryStrip"
-import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Banner } from "@/components/pn/Banner"
 import { Button } from "@/components/ui/button"
-import { Skeleton } from "@/components/ui/skeleton"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
 import { DestinationDialog } from "@/components/backups/DestinationDialog"
 import { DestinationsTab } from "@/components/backups/DestinationsTab"
 import { HistoryTab } from "@/components/backups/HistoryTab"
@@ -212,39 +212,45 @@ export default function BackupsPage() {
 
       <PageBody>
         {error && (
-          <Alert variant="destructive">
-            <TriangleAlert />
-            <AlertTitle>Could not load backups</AlertTitle>
-            <AlertDescription>{error}</AlertDescription>
-            <AlertAction><Button variant="outline" size="sm" onClick={() => void load()}><RefreshCw className="size-3.5" /> Retry</Button></AlertAction>
-          </Alert>
+          <Banner
+            tone="danger" icon={TriangleAlert} title="Could not load backups"
+            action={<Button variant="outline" size="sm" onClick={() => void load()}><RefreshCw className="size-3.5" /> Retry</Button>}
+          >
+            {error}
+          </Banner>
         )}
 
         {noDestination && (
-          <Alert>
-            <ShieldAlert className="text-warning" />
-            <AlertTitle>No backup destination yet</AlertTitle>
-            <AlertDescription>Backups need somewhere to go. Add a local folder and, so a copy survives losing this server, an S3-compatible bucket.</AlertDescription>
-            <AlertAction><Button size="sm" onClick={() => { setTab("destinations"); setDestDialog("new") }}><Plus className="size-3.5" /> Add destination</Button></AlertAction>
-          </Alert>
+          <Banner
+            tone="warning" icon={ShieldAlert} title="No backup destination yet"
+            action={<Button size="sm" onClick={() => { setTab("destinations"); setDestDialog("new") }}><Plus className="size-3.5" /> Add destination</Button>}
+          >
+            Backups need somewhere to go. Add a local folder and, so a copy survives losing this server, an S3-compatible bucket.
+          </Banner>
         )}
 
         {needsPassphrase && (
-          <Alert>
-            <KeyRound className="text-warning" />
-            <AlertTitle>Set a backup passphrase</AlertTitle>
-            <AlertDescription>Encrypted backups, including every panel backup, cannot run until a passphrase is set. Without it, a backup cannot be restored.</AlertDescription>
-            <AlertAction><Button size="sm" onClick={gotoPassphrase}>Set passphrase</Button></AlertAction>
-          </Alert>
+          <Banner
+            tone="warning" icon={KeyRound} title="Set a backup passphrase"
+            action={<Button size="sm" onClick={gotoPassphrase}>Set passphrase</Button>}
+          >
+            Encrypted backups, including every panel backup, cannot run until a passphrase is set. Without it, a backup cannot be restored.
+          </Banner>
         )}
 
-        {!loaded ? (
-          <>
-            <Skeleton className="h-[112px] rounded-xl" />
-            <Skeleton className="h-64 rounded-xl" />
-          </>
-        ) : (
-          <>
+        <SkeletonSwap
+          ready={loaded}
+          label="Backups"
+          className="h-auto!"
+          skeleton={
+            <div className="flex flex-col gap-5">
+              <div className="h-[112px] rounded-xl bg-muted" />
+              <div className="h-64 rounded-xl bg-muted" />
+            </div>
+          }
+        >
+        {loaded && (
+          <div className="flex flex-col gap-5">
             {status && (
               <SummaryStrip
                 aria-label="Backup summary"
@@ -288,8 +294,9 @@ export default function BackupsPage() {
                 </div>
               </div>
             )}
-          </>
+          </div>
         )}
+        </SkeletonSwap>
       </PageBody>
 
       <ScheduleDialog

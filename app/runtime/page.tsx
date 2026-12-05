@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef, useMemo } from "react"
-import { Box, Cpu, MemoryStick, Activity, ArrowUp, ArrowDown, ChevronsUpDown, AlertCircle, Flame, BarChart3, CircleCheck, TriangleAlert } from "lucide-react"
+import { Box, Cpu, MemoryStick, Activity, Flame, BarChart3, CircleCheck, TriangleAlert } from "lucide-react"
 import { nodeApi } from "@/lib/api"
 import type { Container } from "@/lib/types"
 import { PageHeader, PageBody } from "@/components/pn/PageHeader"
@@ -14,9 +14,9 @@ import { StatusDot } from "@/components/pn/StatusDot"
 import { Pill } from "@/components/dashboard/Pill"
 import { ProgressBar } from "@/components/dashboard/ProgressBar"
 import { Card } from "@/components/ui/card"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Banner } from "@/components/pn/Banner"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
+import { SortableTable, type SortableColumn } from "@/components/interior/sortable-table"
 import { BarChart } from "@/components/charts/bar-chart"
 import { Bar } from "@/components/charts/bar"
 import { BarYAxis } from "@/components/charts/bar-y-axis"
@@ -167,35 +167,45 @@ function HeartbeatBar({ statuses, windowMs, name, pct, downs }: { statuses: Beat
   )
 }
 
-function SortHead({
-  label, k, sortKey, sortDir, onSort, className,
-}: { label: string; k: SortKey; sortKey: SortKey; sortDir: "asc" | "desc"; onSort: (k: SortKey) => void; className?: string }) {
-  const active = sortKey === k
-  const Icon = !active ? ChevronsUpDown : sortDir === "asc" ? ArrowUp : ArrowDown
+function MemoryText({ c }: { c: ContainerStat }) {
   return (
-    <TableHead aria-sort={active ? (sortDir === "asc" ? "ascending" : "descending") : "none"} className={className}>
-      <button
-        type="button"
-        onClick={() => onSort(k)}
-        className={cn(
-          "-mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
-          active && "text-foreground",
-        )}
-      >
-        {label}
-        <Icon className={cn("size-3.5", !active && "opacity-50")} />
-      </button>
-    </TableHead>
+    <span className="tabular-nums whitespace-nowrap">
+      <span className={cn("font-medium", TEXT_TONE[usageTone(c.ramPct)])}>{fmtMb(c.ramMb)}</span>
+      {c.ramLimitMb > 0 && <span className="text-muted-foreground"> / {fmtMb(c.ramLimitMb)}</span>}
+    </span>
   )
 }
 
-function TableSkeleton({ rows = 5 }: { rows?: number }) {
-  return (
-    <div className="space-y-3 p-4">
-      {Array.from({ length: rows }).map((_, i) => <Skeleton key={i} className="h-9 w-full" />)}
-    </div>
-  )
-}
+const RESOURCE_COLUMNS: SortableColumn<ContainerStat>[] = [
+  {
+    id: "name", header: "Container", width: "minmax(0,1fr)", value: c => c.name,
+    cell: c => (
+      <div className="min-w-0">
+        <Truncate text={c.name} className="text-sm font-medium" />
+        <Truncate mono text={c.image} className="text-2xs text-muted-foreground" />
+      </div>
+    ),
+  },
+  {
+    id: "cpu", header: "CPU", width: "minmax(0,1.1fr)", numeric: true, value: c => c.cpu,
+    cell: c => (
+      <div className="flex items-center gap-2">
+        <ProgressBar value={c.cpu} tone={usageTone(c.cpu)} label={`${c.name} CPU usage`} className="flex-1" />
+        <span className={cn("w-14 shrink-0 text-right text-sm font-medium", TEXT_TONE[usageTone(c.cpu)])}>{c.cpu.toFixed(1)}%</span>
+      </div>
+    ),
+  },
+  {
+    id: "ramMb", header: "Memory", width: "minmax(0,1.3fr)", numeric: true, value: c => c.ramMb,
+    cell: c => (
+      <div className="flex items-center gap-2 text-sm">
+        <ProgressBar value={c.ramPct} tone={usageTone(c.ramPct)} label={`${c.name} memory usage`} className="flex-1" />
+        <MemoryText c={c} />
+      </div>
+    ),
+  },
+  { id: "status", header: "Status", width: "104px", align: "end", sortable: false, cell: () => <Pill tone="ok" dot>running</Pill> },
+]
 
 export default function RuntimePage() {
   const [view, setView]             = useState<"resources" | "uptime">("resources")
@@ -331,16 +341,11 @@ export default function RuntimePage() {
         {view === "resources" && (
           <>
             {error && (
-              <Alert variant="destructive">
-                <AlertCircle />
-                <AlertTitle>Could not load container stats</AlertTitle>
-                <AlertDescription>The last request to the stats endpoint failed. Retrying every 3 seconds.</AlertDescription>
-              </Alert>
+              <Banner tone="danger" title="Could not load container stats">The last request to the stats endpoint failed. Retrying every 3 seconds.</Banner>
             )}
 
-            {loading ? (
-              <Skeleton className="h-[112px] rounded-xl" />
-            ) : containers.length > 0 && (
+            <SkeletonSwap ready={!loading} className="h-auto! overflow-visible!" lines={2} lineHeight={56} barHeight={40}>
+            {!loading && containers.length > 0 && (
               <SummaryStrip
                 items={[
                   { label: "Running containers", icon: Box, value: containers.length, unit: allContainers.length ? `of ${allContainers.length}` : undefined, meta: allContainers.length ? `${Math.max(0, allContainers.length - upCount)} stopped or exited` : undefined },
@@ -350,6 +355,7 @@ export default function RuntimePage() {
                 ]}
               />
             )}
+            </SkeletonSwap>
 
             {!loading && containers.length > 0 && <UsageByContainer containers={containers} />}
 
@@ -371,17 +377,16 @@ export default function RuntimePage() {
                 </div>
               </div>
 
-              <Card className="gap-0 overflow-hidden py-0">
-                {loading ? (
-                  <TableSkeleton />
-                ) : containers.length === 0 ? (
+              <SkeletonSwap ready={!loading} className="h-auto! overflow-visible!" lines={5} lineHeight={44} barHeight={28} label="Resource usage">
+                {loading ? null : containers.length === 0 ? (
                   <EmptyState
-                    icon={Box} title="No running containers" className="rounded-none border-0"
+                    icon={Box} title="No running containers"
                     description="Containers that are running will show their CPU and memory here."
                   />
                 ) : (
                   <>
-                  <ul className="divide-y sm:hidden">
+                  <Card className="gap-0 overflow-hidden py-0 sm:hidden">
+                  <ul className="divide-y" aria-label="Resource usage">
                     {sorted.map(c => (
                       <li key={c.id} className="space-y-2 px-4 py-3">
                         <div className="flex items-start justify-between gap-2">
@@ -394,62 +399,34 @@ export default function RuntimePage() {
                         <div className="space-y-1">
                           <div className="flex justify-between text-xs"><span className="text-muted-foreground">CPU</span>
                             <span className={cn("font-medium tabular-nums", TEXT_TONE[usageTone(c.cpu)])}>{c.cpu.toFixed(1)}%</span></div>
-                          <ProgressBar value={c.cpu} tone={usageTone(c.cpu)} />
+                          <ProgressBar value={c.cpu} tone={usageTone(c.cpu)} label={`${c.name} CPU usage`} />
                         </div>
                         <div className="space-y-1">
                           <div className="flex justify-between text-xs"><span className="text-muted-foreground">Memory</span>
-                            <span className="tabular-nums"><span className={cn("font-medium", TEXT_TONE[usageTone(c.ramPct)])}>{fmtMb(c.ramMb)}</span>
-                              {c.ramLimitMb > 0 && <span className="text-muted-foreground"> / {fmtMb(c.ramLimitMb)}</span>}</span></div>
-                          <ProgressBar value={c.ramPct} tone={usageTone(c.ramPct)} />
+                            <MemoryText c={c} /></div>
+                          <ProgressBar value={c.ramPct} tone={usageTone(c.ramPct)} label={`${c.name} memory usage`} />
                         </div>
                       </li>
                     ))}
                   </ul>
+                  </Card>
                   <div className="hidden overflow-x-auto sm:block">
-                    <Table className="min-w-[760px] [&_tr>*:first-child]:pl-4 [&_tr>*:last-child]:pr-4">
-                      <TableHeader>
-                        <TableRow>
-                          <SortHead label="Container" k="name" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} className="w-[26%]" />
-                          <SortHead label="CPU" k="cpu" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} className="w-[28%]" />
-                          <SortHead label="Memory" k="ramMb" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} className="w-[34%]" />
-                          <TableHead className="text-right">Status</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {sorted.map(c => (
-                          <TableRow key={c.id} className="h-[52px]">
-                            <TableCell className="max-w-[16rem]">
-                              <Truncate text={c.name} className="text-sm font-medium" />
-                              <Truncate mono text={c.image} className="text-2xs text-muted-foreground" />
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex items-center gap-2">
-                                <ProgressBar value={c.cpu} tone={usageTone(c.cpu)} className="flex-1" />
-                                <span className={cn("w-14 shrink-0 text-right text-sm font-medium tabular-nums", TEXT_TONE[usageTone(c.cpu)])}>
-                                  {c.cpu.toFixed(1)}%
-                                </span>
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex items-center gap-2">
-                                <ProgressBar value={c.ramPct} tone={usageTone(c.ramPct)} className="flex-1" />
-                                <span className="shrink-0 text-right text-sm tabular-nums whitespace-nowrap">
-                                  <span className={cn("font-medium", TEXT_TONE[usageTone(c.ramPct)])}>{fmtMb(c.ramMb)}</span>
-                                  {c.ramLimitMb > 0 && <span className="text-muted-foreground"> / {fmtMb(c.ramLimitMb)}</span>}
-                                </span>
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <Pill tone="ok" dot>running</Pill>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
+                    <SortableTable
+                      label="Resource usage"
+                      className="min-w-[760px]"
+                      rows={sorted}
+                      columns={RESOURCE_COLUMNS}
+                      getRowId={c => c.id}
+                      getRowLabel={c => c.name}
+                      rowHeight={52}
+                      sort={{ columnId: sortKey, direction: sortDir }}
+                      // Keep the page's toggle (new column starts descending) instead of the table's asc → desc → original.
+                      onSortChange={next => toggleSort((next?.columnId ?? sortKey) as SortKey)}
+                    />
                   </div>
                   </>
                 )}
-              </Card>
+              </SkeletonSwap>
             </section>
           </>
         )}
@@ -457,16 +434,11 @@ export default function RuntimePage() {
         {view === "uptime" && (
           <>
             {allError && (
-              <Alert variant="destructive">
-                <AlertCircle />
-                <AlertTitle>Could not load containers</AlertTitle>
-                <AlertDescription>The container list did not respond, so uptime below may be out of date. Retrying every 5 seconds.</AlertDescription>
-              </Alert>
+              <Banner tone="danger" title="Could not load containers">The container list did not respond, so uptime below may be out of date. Retrying every 5 seconds.</Banner>
             )}
 
-            {!allLoaded ? (
-              <Skeleton className="h-[112px] rounded-xl" />
-            ) : allContainers.length > 0 && (
+            <SkeletonSwap ready={allLoaded} className="h-auto! overflow-visible!" lines={2} lineHeight={56} barHeight={40}>
+            {allLoaded && allContainers.length > 0 && (
               <SummaryStrip
                 aria-label="Uptime summary"
                 items={[
@@ -476,6 +448,7 @@ export default function RuntimePage() {
                 ]}
               />
             )}
+            </SkeletonSwap>
 
             <section aria-labelledby="rt-up" className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -498,13 +471,12 @@ export default function RuntimePage() {
                 </div>
               </div>
 
-              <Card className="gap-0 overflow-hidden py-0">
-                {!allLoaded ? (
-                  <TableSkeleton />
-                ) : allContainers.length === 0 ? (
-                  <EmptyState icon={Activity} title="No containers found" className="rounded-none border-0"
+              <SkeletonSwap ready={allLoaded} className="h-auto! overflow-visible!" lines={5} lineHeight={44} barHeight={28} label="Uptime">
+                {!allLoaded ? null : allContainers.length === 0 ? (
+                  <EmptyState icon={Activity} title="No containers found"
                     description="Uptime history appears once containers exist." />
                 ) : (
+                  <Card className="gap-0 overflow-hidden py-0">
                   <ul className="divide-y">
                     {uptimeRows.map(({ c, statuses, downs, pct, isUp, tone }) => (
                       <li key={c.id} className="space-y-2 px-4 py-4">
@@ -526,8 +498,9 @@ export default function RuntimePage() {
                       </li>
                     ))}
                   </ul>
+                  </Card>
                 )}
-              </Card>
+              </SkeletonSwap>
             </section>
           </>
         )}

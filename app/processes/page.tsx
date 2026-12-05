@@ -3,7 +3,7 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react"
 import { toast } from "sonner"
 import {
-  Activity, AlertCircle, ArrowDown, ArrowUp, ChevronDown, ChevronUp, ChevronsUpDown, Ban, CheckCircle2,
+  Activity, ArrowDown, ArrowUp, ChevronDown, ChevronUp, Ban, CheckCircle2,
   PlayCircle, ShieldAlert, ShieldCheck, X,
 } from "lucide-react"
 import { nodeApi } from "@/lib/api"
@@ -17,12 +17,12 @@ import { EmptyState } from "@/components/pn/EmptyState"
 import { LiveBadge } from "@/components/pn/LiveBadge"
 import { StatusDot } from "@/components/pn/StatusDot"
 import { TONE_TEXT, toneFor } from "@/components/containers/utils"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Banner } from "@/components/pn/Banner"
+import { Tip } from "@/components/pn/Tip"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
+import { SortableTable, type SortableColumn } from "@/components/interior/sortable-table"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { detectSuspicious } from "@/components/processes/detect"
 import { CoreLoad } from "@/components/processes/CoreLoad"
 import { ProcessConfirm, ProcessIconActions, RiskPill, procName, type DialogState, type Risk } from "@/components/processes/parts"
@@ -35,7 +35,6 @@ type Dir = "asc" | "desc"
 
 const SORT_LABEL: Record<SortKey, string> = { pid: "PID", user: "User", cmd: "Command", state: "State", cpu: "CPU", mem: "MEM", res: "RES" }
 const NUMERIC: SortKey[] = ["cpu", "mem", "res"]
-const STICKY = "sticky right-0 bg-card shadow-[-1px_0_0_var(--border)]"
 
 // ── Python process mapper ──────────────────────────────────────────────────────
 
@@ -81,12 +80,11 @@ function CommandCell({ proc, flagged, max = "max-w-[420px]" }: { proc: Process; 
   return (
     <div className="flex min-w-0 items-center gap-2">
       {flagged && (
-        <Tooltip>
-          <TooltipTrigger render={<span className="inline-flex text-danger" aria-label="Matched a detection rule" />}>
+        <Tip content="Matched a detection rule">
+          <span role="img" tabIndex={0} className="inline-flex rounded-sm text-danger outline-none focus-visible:ring-2 focus-visible:ring-ring/50" aria-label="Matched a detection rule">
             <ShieldAlert className="size-3.5" />
-          </TooltipTrigger>
-          <TooltipContent>Matched a detection rule</TooltipContent>
-        </Tooltip>
+          </span>
+        </Tip>
       )}
       <Truncate mono text={proc.cmd} className={cn("text-xs", max)} />
       {proc.type === "pm2" && (
@@ -96,30 +94,41 @@ function CommandCell({ proc, flagged, max = "max-w-[420px]" }: { proc: Process; 
   )
 }
 
-function SortHead({ k, sortKey, dir, onSort, className }: {
-  k: SortKey; sortKey: SortKey; dir: Dir; onSort: (k: SortKey) => void; className?: string
-}) {
-  const active = sortKey === k
-  const Icon = !active ? ChevronsUpDown : dir === "asc" ? ChevronUp : ChevronDown
-  return (
-    <TableHead
-      aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : "none"}
-      className={cn("sticky top-0 z-[1] bg-card", NUMERIC.includes(k) && "text-right", className)}
-    >
-      <button
-        type="button"
-        onClick={() => onSort(k)}
-        className={cn(
-          "inline-flex items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50",
-          active && "text-foreground",
-        )}
-      >
-        {SORT_LABEL[k]}
-        <Icon className={cn("size-3", !active && "opacity-50")} />
-      </button>
-    </TableHead>
-  )
+const SORT_VALUE: Record<SortKey, (p: Process) => number | string> = {
+  pid: p => p.pid, user: p => p.user, cmd: p => p.cmd, state: p => p.state, cpu: p => p.cpu, mem: memValue, res: memValue,
 }
+
+function processColumns(flagged: Map<number, Risk>, onRequest: (type: "kill" | "suspend", p: Process) => void): SortableColumn<Process>[] {
+  const col = (k: SortKey, width: string, cell: (p: Process) => React.ReactNode): SortableColumn<Process> => ({
+    id: k, header: SORT_LABEL[k], width, value: SORT_VALUE[k], cell,
+    ...(NUMERIC.includes(k) ? { align: "end" as const, numeric: true } : {}),
+  })
+  return [
+    col("pid", "80px", p => <span className="font-mono text-xs tabular-nums text-muted-foreground">{p.pid}</span>),
+    col("user", "120px", p => <span className="font-mono text-xs">{p.user}</span>),
+    col("cmd", "minmax(0,1fr)", p => <CommandCell proc={p} flagged={flagged.has(p.pid)} max="max-w-full" />),
+    col("state", "112px", p => <StateLabel state={p.state} />),
+    col("cpu", "72px", p => <span className={cn("font-medium", cpuText(p.cpu))}>{p.cpu.toFixed(1)}</span>),
+    col("mem", "88px", p => (p.memMb != null ? p.memMb.toLocaleString() : p.mem.toFixed(1))),
+    col("res", "96px", p => p.res),
+    { id: "actions", header: "Actions", width: "72px", align: "end", sortable: false, cell: p => <ProcessIconActions proc={p} onRequest={onRequest} /> },
+  ]
+}
+
+const BLOCKED_COLUMNS = (onResume: (p: Process) => void): SortableColumn<Process>[] => [
+  { id: "pid", header: "PID", width: "80px", numeric: true, value: p => p.pid, cell: p => <span className="font-mono text-xs">{p.pid}</span> },
+  { id: "user", header: "User", width: "120px", value: p => p.user, cell: p => <span className="font-mono text-xs">{p.user}</span> },
+  { id: "cmd", header: "Command", width: "minmax(0,1fr)", value: p => p.cmd, cell: p => <CommandCell proc={p} max="max-w-full" /> },
+  { id: "state", header: "State", width: "112px", sortable: false, cell: () => <StateLabel state="T" /> },
+  {
+    id: "action", header: "Action", width: "104px", align: "end", sortable: false,
+    cell: p => (
+      <Button variant="outline" size="xs" onClick={() => onResume(p)}>
+        <PlayCircle className="size-3.5 text-success" /> Unblock
+      </Button>
+    ),
+  },
+]
 
 // ── Page ───────────────────────────────────────────────────────────────────────
 
@@ -288,11 +297,7 @@ export default function ProcessesPage() {
 
       <PageBody>
         {loadError && (
-          <Alert variant="destructive">
-            <AlertCircle />
-            <AlertTitle>Could not load processes</AlertTitle>
-            <AlertDescription>The process list did not respond. Retrying every 5 seconds.</AlertDescription>
-          </Alert>
+          <Banner tone="danger" title="Could not load processes">The process list did not respond. Retrying every 5 seconds.</Banner>
         )}
         <ProcessConfirm
           dialog={dialog}
@@ -310,9 +315,8 @@ export default function ProcessesPage() {
             <span className="text-xs text-muted-foreground">Heuristic rules · re-evaluated on every refresh</span>
           </div>
 
-          {!loaded ? (
-            <Skeleton className="h-24 rounded-xl" />
-          ) : suspicious.length === 0 ? (
+          <SkeletonSwap ready={loaded} className="h-auto! overflow-visible!" lines={2} lineHeight={48} barHeight={32}>
+          {!loaded ? null : suspicious.length === 0 ? (
             <EmptyState
               icon={ShieldCheck}
               title="No suspicious activity detected"
@@ -386,6 +390,7 @@ export default function ProcessesPage() {
               </ul>
             </div>
           )}
+          </SkeletonSwap>
 
           {released.size > 0 && (
             <Panel className="flex flex-wrap items-center gap-2 rounded-xl px-4 py-3">
@@ -424,36 +429,16 @@ export default function ProcessesPage() {
               </h2>
               <span className="text-xs text-muted-foreground">Unblock a process to let it run again</span>
             </div>
-            <Card className="gap-0 overflow-hidden border-warning/30 py-0">
-              <div className="overflow-x-auto">
-                <Table className="min-w-[640px] [&_tr>*:first-child]:pl-4 [&_tr>*:last-child]:pr-4">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>PID</TableHead>
-                      <TableHead>User</TableHead>
-                      <TableHead>Command</TableHead>
-                      <TableHead>State</TableHead>
-                      <TableHead className="text-right">Action</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {blocked.map(proc => (
-                      <TableRow key={proc.pid}>
-                        <TableCell className="font-mono text-xs tabular-nums">{proc.pid}</TableCell>
-                        <TableCell className="font-mono text-xs text-muted-foreground">{proc.user}</TableCell>
-                        <TableCell><CommandCell proc={proc} max="max-w-[360px]" /></TableCell>
-                        <TableCell><StateLabel state="T" /></TableCell>
-                        <TableCell className="text-right">
-                          <Button variant="outline" size="xs" onClick={() => handleResume(proc)}>
-                            <PlayCircle className="size-3.5 text-success" /> Unblock
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            </Card>
+            <div className="overflow-x-auto">
+              <SortableTable
+                label="Suspended processes"
+                className="min-w-[640px] border-warning/30!"
+                rows={blocked}
+                columns={BLOCKED_COLUMNS(handleResume)}
+                getRowId={p => String(p.pid)}
+                getRowLabel={p => `PID ${p.pid}`}
+              />
+            </div>
           </section>
         )}
 
@@ -471,6 +456,7 @@ export default function ProcessesPage() {
               />
               <div className="relative w-full min-w-[220px] max-w-[300px]">
                 <SearchInput
+                  shortcut="/"
                   ref={searchRef}
                   className="max-w-none"
                   aria-label="Search processes"
@@ -478,14 +464,12 @@ export default function ProcessesPage() {
                   value={search}
                   onChange={e => setSearch(e.target.value)}
                 />
-                <kbd className="pointer-events-none absolute top-1/2 right-2 hidden -translate-y-1/2 rounded border bg-muted px-1.5 font-mono text-2xs text-muted-foreground sm:block">/</kbd>
               </div>
             </div>
           </div>
 
-          {!loaded ? (
-            <Card className="gap-0 py-0"><div className="space-y-3 p-4">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-9 w-full" />)}</div></Card>
-          ) : sorted.length === 0 ? (
+          <SkeletonSwap ready={loaded} className="h-auto! overflow-visible!" lines={6} lineHeight={44} barHeight={28} label="Processes">
+          {!loaded ? null : sorted.length === 0 ? (
             <EmptyState icon={Activity}
               title={processes.length === 0 ? "No processes reported" : `No processes match “${search}”`}
               description={processes.length === 0 ? "The host did not return any processes." : "Try a different command, user or PID."} />
@@ -518,46 +502,33 @@ export default function ProcessesPage() {
               </ul>
               </Card>
 
-              <Card className="hidden gap-0 overflow-hidden py-0 md:block">
-                <div className="max-h-[640px] overflow-auto">
-                  <Table className="min-w-[980px] [&_tr>*:first-child]:pl-4">
-                    <TableHeader>
-                      <TableRow>
-                        <SortHead k="pid" sortKey={sortKey} dir={sortDir} onSort={handleSort} />
-                        <SortHead k="user" sortKey={sortKey} dir={sortDir} onSort={handleSort} />
-                        <SortHead k="cmd" sortKey={sortKey} dir={sortDir} onSort={handleSort} />
-                        <SortHead k="state" sortKey={sortKey} dir={sortDir} onSort={handleSort} />
-                        <SortHead k="cpu" sortKey={sortKey} dir={sortDir} onSort={handleSort} />
-                        <SortHead k="mem" sortKey={sortKey} dir={sortDir} onSort={handleSort} />
-                        <SortHead k="res" sortKey={sortKey} dir={sortDir} onSort={handleSort} />
-                        <TableHead className={cn(STICKY, "top-0 z-[2] text-right")}>Actions</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {sorted.map(proc => (
-                        <TableRow key={proc.pid} className={cn("h-[46px]", flagged.has(proc.pid) && "bg-danger/5")}>
-                          <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">{proc.pid}</TableCell>
-                          <TableCell className="font-mono text-xs text-muted-foreground">{proc.user}</TableCell>
-                          <TableCell className="max-w-[460px]"><CommandCell proc={proc} flagged={flagged.has(proc.pid)} /></TableCell>
-                          <TableCell><StateLabel state={proc.state} /></TableCell>
-                          <TableCell className={cn("text-right font-medium tabular-nums", cpuText(proc.cpu))}>{proc.cpu.toFixed(1)}</TableCell>
-                          <TableCell className="text-right tabular-nums text-muted-foreground">{proc.memMb != null ? proc.memMb.toLocaleString() : proc.mem.toFixed(1)}</TableCell>
-                          <TableCell className="text-right tabular-nums text-muted-foreground">{proc.res}</TableCell>
-                          <TableCell className={cn(STICKY, "px-2")}><ProcessIconActions proc={proc} onRequest={requestAction} /></TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+              <div className="hidden space-y-2 md:block">
+                <div className="overflow-x-auto">
+                  <SortableTable
+                    label="All processes"
+                    className="min-w-[980px]"
+                    rows={sorted}
+                    columns={processColumns(flagged, requestAction)}
+                    getRowId={p => String(p.pid)}
+                    getRowLabel={p => `PID ${p.pid}`}
+                    getRowClassName={p => (flagged.has(p.pid) ? "bg-danger/5" : "")}
+                    rowHeight={46}
+                    maxHeight={640}
+                    sort={{ columnId: sortKey, direction: sortDir }}
+                    // Keep the page's toggle (numeric columns and PID start descending).
+                    onSortChange={next => handleSort((next?.columnId ?? sortKey) as SortKey)}
+                  />
                 </div>
-                <div className="flex items-center justify-between border-t px-4 py-3 text-xs text-muted-foreground">
+                <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
                   <span>Showing {sorted.length} of {processes.length} processes</span>
                   <span className="inline-flex items-center gap-1 tabular-nums">
                     Sorted by {SORT_LABEL[sortKey]} {sortDir === "desc" ? <ArrowDown className="size-3" /> : <ArrowUp className="size-3" />}
                   </span>
                 </div>
-              </Card>
+              </div>
             </>
           )}
+          </SkeletonSwap>
         </section>
       </PageBody>
     </>

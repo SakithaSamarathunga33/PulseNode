@@ -4,10 +4,9 @@ import { ArchiveRestore, CheckCircle2, CircleAlert, Download, History, Lock, Loc
 import { Pill } from "@/components/dashboard/Pill"
 import { EmptyState } from "@/components/pn/EmptyState"
 import { Button } from "@/components/ui/button"
-import { Card } from "@/components/ui/card"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Select } from "@/components/pn/Select"
+import { SortableTable, type SortableColumn } from "@/components/interior/sortable-table"
 import { API_BASE } from "@/lib/api"
-import { selectCls } from "./DestinationDialog"
 import { RecentRuns } from "./RecentRuns"
 import { runLabel, runTone } from "./SchedulesTab"
 import { absTime, fmtSize, isPanel, relTime, targetText, toMs, type HistoryEntry, type Schedule } from "./shared"
@@ -32,11 +31,12 @@ function duration(h: HistoryEntry) {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
 }
 
-function Files({ h }: { h: HistoryEntry }) {
+/** Copies per destination. `inline` lays them out on one line for the fixed-height table rows. */
+function Files({ h, inline }: { h: HistoryEntry; inline?: boolean }) {
   const files = Array.isArray(h.files) ? h.files : []
   if (files.length === 0) return <span className="text-sm text-muted-foreground">—</span>
   return (
-    <ul className="flex flex-col gap-0.5">
+    <ul className={inline ? "flex min-w-0 flex-wrap gap-x-3 gap-y-0.5" : "flex flex-col gap-0.5"}>
       {files.map(f => (
         <li key={f.destinationId + f.name} className={`flex items-center gap-1.5 text-xs ${f.ok ? "text-muted-foreground" : "text-danger"}`}>
           {f.ok ? <CheckCircle2 className="size-3.5 shrink-0 text-success" /> : <CircleAlert className="size-3.5 shrink-0" />}
@@ -80,13 +80,50 @@ function Encryption({ h }: { h: HistoryEntry }) {
 export function HistoryTab({ history, schedules, filter, onFilter, onDelete, onRestore }: Props) {
   const filterBar = schedules.length > 1 || filter ? (
     <div className="flex items-center gap-2">
-      <label htmlFor="bh-filter" className="text-xs text-muted-foreground">Schedule</label>
-      <select id="bh-filter" className={`${selectCls} w-auto min-w-44`} value={filter} onChange={e => onFilter(e.target.value)}>
-        <option value="">All schedules</option>
-        {schedules.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-      </select>
+      <span aria-hidden className="text-xs text-muted-foreground">Schedule</span>
+      <Select
+        label="Schedule"
+        className="min-w-44"
+        value={filter}
+        onChange={onFilter}
+        items={[{ value: "", label: "All schedules" }, ...schedules.map(s => ({ value: s.id, label: s.name }))]}
+      />
     </div>
   ) : null
+
+  const columns: SortableColumn<HistoryEntry>[] = [
+    {
+      id: "started", header: "Started", value: h => toMs(h.startedAt),
+      cell: h => (
+        <div className="min-w-0">
+          <span className="block text-sm">{absTime(h.startedAt)}</span>
+          <span className="block truncate text-xs font-normal text-muted-foreground">{relTime(h.startedAt)}{duration(h) ? ` · took ${duration(h)}` : ""}</span>
+        </div>
+      ),
+    },
+    {
+      id: "backup", header: "Backup", width: "minmax(0,1.3fr)", value: h => h.scheduleName,
+      cell: h => (
+        <div className="min-w-0">
+          <Truncate text={h.scheduleName} className="text-sm font-medium text-foreground" />
+          <Truncate mono text={targetText(h.target, h.targetName)} className="text-xs" />
+        </div>
+      ),
+    },
+    {
+      id: "status", header: "Status", value: h => h.status,
+      cell: h => (
+        <div className="flex min-w-0 flex-col items-start gap-1">
+          <Pill tone={runTone(h.status)} dot>{runLabel(h.status)}</Pill>
+          {h.status === "success" && <Encryption h={h} />}
+          {h.status === "failed" && h.error && <Truncate text={h.error} className="max-w-full text-xs text-danger" />}
+        </div>
+      ),
+    },
+    { id: "size", header: "Size", width: "96px", align: "end", numeric: true, value: h => h.sizeBytes, cell: h => <span className="font-mono text-xs">{fmtSize(h.sizeBytes)}</span> },
+    { id: "copies", header: "Copies", width: "minmax(0,1.2fr)", sortable: false, cell: h => <Files h={h} inline /> },
+    { id: "actions", header: "Actions", width: "112px", align: "end", sortable: false, cell: h => <div className="py-1"><Actions h={h} onDelete={onDelete} onRestore={onRestore} /></div> },
+  ]
 
   if (history.length === 0) {
     return (
@@ -104,46 +141,16 @@ export function HistoryTab({ history, schedules, filter, onFilter, onDelete, onR
     <div className="space-y-3">
       {filterBar}
       {history.length >= 2 && <RecentRuns history={history} />}
-      <Card className="hidden gap-0 overflow-hidden py-0 md:block">
-        <div className="overflow-x-auto">
-          <Table className="min-w-[900px]">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Started</TableHead>
-                <TableHead>Backup</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Size</TableHead>
-                <TableHead>Copies</TableHead>
-                <TableHead><span className="sr-only">Actions</span></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {history.map(h => (
-                <TableRow key={h.id} className="align-top">
-                  <TableCell className="py-3 text-sm whitespace-nowrap">
-                    {absTime(h.startedAt)}
-                    <p className="text-xs text-muted-foreground">{relTime(h.startedAt)}{duration(h) ? ` · took ${duration(h)}` : ""}</p>
-                  </TableCell>
-                  <TableCell className="max-w-[16rem] py-3">
-                    <Truncate text={h.scheduleName} className="text-sm font-medium" />
-                    <Truncate mono text={targetText(h.target, h.targetName)} className="text-xs text-muted-foreground" />
-                  </TableCell>
-                  <TableCell className="py-3">
-                    <div className="flex flex-col items-start gap-1">
-                      <Pill tone={runTone(h.status)} dot>{runLabel(h.status)}</Pill>
-                      {h.status === "success" && <Encryption h={h} />}
-                      {h.status === "failed" && h.error && <Truncate text={h.error} className="max-w-[260px] text-xs text-danger" />}
-                    </div>
-                  </TableCell>
-                  <TableCell className="py-3 text-right font-mono text-xs tabular-nums">{fmtSize(h.sizeBytes)}</TableCell>
-                  <TableCell className="max-w-[260px] py-3"><Files h={h} /></TableCell>
-                  <TableCell className="py-3"><Actions h={h} onDelete={onDelete} onRestore={onRestore} /></TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </Card>
+      <div className="hidden overflow-x-auto md:block">
+        <SortableTable
+          label="Backup history"
+          rows={history}
+          columns={columns}
+          getRowId={h => h.id}
+          rowHeight={72}
+          className="min-w-[900px]"
+        />
+      </div>
 
       <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-card md:hidden">
         {history.map(h => (

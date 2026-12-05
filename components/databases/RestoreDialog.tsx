@@ -1,14 +1,13 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { AlertTriangle, CheckCircle2, Loader2, RotateCcw, XCircle } from "lucide-react"
-import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Loader2, RotateCcw } from "lucide-react"
+import { Modal } from "@/components/interior/modal"
+import { Select } from "@/components/pn/Select"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { Banner } from "@/components/pn/Banner"
 import { ConfirmDialog } from "@/components/pn/ConfirmDialog"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { nodeApi, API_BASE } from "@/lib/api"
 import type { Database, DbSchemaResult } from "@/lib/types"
 import { Truncate } from "@/components/pn/Truncate"
@@ -49,48 +48,48 @@ export function RestoreDialog({ db, onClose }: { db: Database; onClose: () => vo
   }
 
   return (
-    <Dialog open onOpenChange={open => { if (!open && !loading) onClose() }}>
-      <DialogContent showCloseButton={!loading} className="max-h-[90vh] overflow-y-auto sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <RotateCcw className="size-4 text-[var(--hue,var(--primary))]" /> Restore
-          </DialogTitle>
-          <DialogDescription>
-            Restore a backup file into <span className="font-mono text-foreground">{db.name}</span>. Existing data may be overwritten.
-          </DialogDescription>
-        </DialogHeader>
-
+    <>
+    <Modal
+      open
+      onClose={() => { if (!loading) onClose() }}
+      showClose={!loading}
+      maxWidth={448}
+      maxHeight="90vh"
+      title={<span className="flex items-center gap-2"><RotateCcw className="size-4 text-[var(--hue,var(--primary))]" /> Restore</span>}
+      description={<>Restore a backup file into <span className="font-mono text-foreground">{db.name}</span>. Existing data may be overwritten.</>}
+      footer={done ? (
+        <Button onClick={onClose}>Done</Button>
+      ) : (
+        <>
+          <Button variant="outline" onClick={onClose} disabled={loading}>Cancel</Button>
+          <Button onClick={() => setConfirming(true)} disabled={!file || loading}>
+            {loading ? <><Loader2 className="animate-spin" /> Restoring…</> : <><RotateCcw /> Restore</>}
+          </Button>
+        </>
+      )}
+    >
+      <div className="flex flex-col gap-4">
         {isRedis && (
-          <Alert className="border-warning/40 bg-warning/10 text-warning">
-            <AlertTriangle />
-            <AlertDescription className="text-warning">
-              Redis restore will stop the container, replace dump.rdb, then restart it.
-            </AlertDescription>
-          </Alert>
+          <Banner tone="warning" role="status">Redis restore will stop the container, replace dump.rdb, then restart it.</Banner>
         )}
 
         {!done && (
           <div className="space-y-3">
             {dbs.length > 1 && !isRedis && (
               <div className="space-y-1.5">
-                <Label htmlFor="restore-db">Target database</Label>
+                <span aria-hidden className="block text-sm font-medium">Target database</span>
                 <Select
+                  label="Target database"
                   value={selDb || DEFAULT}
-                  onValueChange={v => setSelDb(v === DEFAULT ? "" : (v as string))}
+                  onChange={v => setSelDb(v === DEFAULT ? "" : v)}
                   items={[{ value: DEFAULT, label: "Default database" }, ...dbs.map(d => ({ value: d, label: d }))]}
-                >
-                  <SelectTrigger id="restore-db" className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={DEFAULT}>Default database</SelectItem>
-                    {dbs.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+                />
               </div>
             )}
             <div className="space-y-1.5">
-              <Label htmlFor="restore-file">
+              <label htmlFor="restore-file" className="block text-sm font-medium">
                 Backup file <span className="font-normal text-muted-foreground">(.sql · .archive · .rdb)</span>
-              </Label>
+              </label>
               <Input
                 id="restore-file"
                 type="file"
@@ -109,46 +108,27 @@ export function RestoreDialog({ db, onClose }: { db: Database; onClose: () => vo
         )}
 
         {error && (
-          <Alert variant="destructive">
-            <XCircle />
-            <AlertDescription><pre className="whitespace-pre-wrap font-mono text-xs">{error}</pre></AlertDescription>
-          </Alert>
+          <Banner tone="danger"><pre className="whitespace-pre-wrap font-mono text-xs">{error}</pre></Banner>
         )}
 
         {done && (
-          <Alert className="border-success/40 bg-success/10 text-success">
-            <CheckCircle2 />
-            <AlertDescription className="space-y-1 text-success">
-              <p className="font-medium">Restore complete</p>
-              {output && <pre className="max-h-24 overflow-y-auto whitespace-pre-wrap font-mono text-xs text-muted-foreground">{output.slice(0, 400)}</pre>}
-            </AlertDescription>
-          </Alert>
+          <Banner tone="success" role="status" title="Restore complete">
+            {output && <pre className="max-h-24 overflow-y-auto whitespace-pre-wrap font-mono text-xs text-muted-foreground">{output.slice(0, 400)}</pre>}
+          </Banner>
         )}
-
-        <DialogFooter>
-          {done ? (
-            <Button onClick={onClose}>Done</Button>
-          ) : (
-            <>
-              <Button variant="outline" onClick={onClose} disabled={loading}>Cancel</Button>
-              <Button onClick={() => setConfirming(true)} disabled={!file || loading}>
-                {loading ? <><Loader2 className="animate-spin" /> Restoring…</> : <><RotateCcw /> Restore</>}
-              </Button>
-            </>
-          )}
-        </DialogFooter>
-      </DialogContent>
-      <ConfirmDialog
-        open={confirming}
-        onOpenChange={setConfirming}
-        icon={RotateCcw}
-        tone="warning"
-        title={`Restore ${db.name}?`}
-        items={[{ primary: `${db.name}${selDb ? ` · ${selDb}` : ""}`, secondary: file ? `from ${file.name}` : undefined }]}
-        note="Existing data in the target is replaced. This action cannot be undone."
-        confirmLabel="Restore"
-        onConfirm={() => { setConfirming(false); void restore() }}
-      />
-    </Dialog>
+      </div>
+    </Modal>
+    <ConfirmDialog
+      open={confirming}
+      onOpenChange={setConfirming}
+      icon={RotateCcw}
+      tone="danger"
+      title={`Restore ${db.name}?`}
+      items={[{ primary: `${db.name}${selDb ? ` · ${selDb}` : ""}`, secondary: file ? `from ${file.name}` : undefined }]}
+      note="Existing data in the target is replaced. This action cannot be undone."
+      confirmLabel="Restore"
+      onConfirm={() => { setConfirming(false); void restore() }}
+    />
+    </>
   )
 }

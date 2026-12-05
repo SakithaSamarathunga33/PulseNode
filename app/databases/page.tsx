@@ -1,14 +1,14 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Activity, Clock, Database as DatabaseIcon, Link2, PlugZap, Plus, Search, SearchX, XCircle } from "lucide-react"
+import { Activity, Clock, Database as DatabaseIcon, Link2, PlugZap, Plus, Search, SearchX } from "lucide-react"
 import { toast } from "sonner"
 import { nodeApi } from "@/lib/api"
 import type { CustomConnection, Database, DbMetrics } from "@/lib/types"
-import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { Skeleton } from "@/components/ui/skeleton"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
+import { Banner } from "@/components/pn/Banner"
 import { PageBody, PageHeader } from "@/components/pn/PageHeader"
 import { LiveBadge } from "@/components/pn/LiveBadge"
 import { SummaryStrip } from "@/components/pn/SummaryStrip"
@@ -187,28 +187,38 @@ export default function DatabasesPage() {
         actions={addActions}
       />
       <PageBody>
-        {!loaded ? <Skeleton className="h-[112px] rounded-xl" /> : <SummaryStrip
+        <SkeletonSwap
+          ready={loaded}
+          label="Database summary"
+          className="h-auto!"
+          skeleton={<div className="h-[112px] rounded-xl bg-muted" />}
+        >
+        <SummaryStrip
           items={[
             { label: "Databases", icon: DatabaseIcon, value: databases.length, meta: `${databases.length - unhealthy} healthy${unhealthy > 0 ? ` · ${unhealthy} need attention` : ""}`, tone: unhealthy > 0 ? "warn" : undefined },
             { label: "Connections", icon: Link2, value: totalConns, unit: "open", meta: `${Math.max(...connHistory)} peak this session` },
             { label: "Queries/sec", icon: Activity, value: totalQps > 0 ? totalQps.toLocaleString() : "—", meta: "across all engines" },
             { label: "Slow queries", icon: Clock, value: totalSlow, meta: totalSlow === 0 ? "none reported" : "flagged by engines", tone: totalSlow > 0 ? "warn" : "ok" },
           ]}
-        />}
+        />
+        </SkeletonSwap>
 
         {loaded && databases.length > 0 && <ConnectionsOverview databases={databases} history={connHistory.slice(1)} />}
 
-        {!loaded ? (
-          <Card className="gap-3 p-4">
-            <Skeleton className="h-8 w-64" />
-            {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}
-          </Card>
-        ) : databases.length === 0 ? (
+        <SkeletonSwap
+            ready={loaded}
+            label="Databases"
+            className="h-auto!"
+            skeleton={
+              <div className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+                <div className="h-8 w-64 rounded-md bg-muted" />
+                {Array.from({ length: 4 }, (_, i) => <div key={i} className="h-14 w-full rounded-md bg-muted" />)}
+              </div>
+            }
+          >
+        {!loaded ? null : databases.length === 0 ? (
           loadError ? (
-            <Alert variant="destructive">
-              <XCircle />
-              <AlertDescription>{loadError}</AlertDescription>
-            </Alert>
+            <Banner tone="danger">{loadError}</Banner>
           ) : (
             <EmptyState
               icon={DatabaseIcon}
@@ -287,6 +297,7 @@ export default function DatabasesPage() {
             )}
           </Card>
         )}
+        </SkeletonSwap>
       </PageBody>
 
       {backupDb  && <BackupDialog  db={backupDb}  onClose={() => setBackupDb(null)}  />}

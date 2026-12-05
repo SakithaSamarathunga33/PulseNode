@@ -12,7 +12,7 @@ import { Truncate } from "@/components/pn/Truncate"
 import { Pill } from "@/components/dashboard/Pill"
 import { toneFor, trendOf, type Tone } from "./utils"
 import { Panel } from "@/components/pn/Panel"
-import { AnimatedCircularProgressBar } from "@/components/magicui/animated-circular-progress-bar"
+import { QuotaRing } from "@/components/interior/quota-ring"
 import { ValueFlash } from "@/components/interior/value-flash"
 
 const STATUS_LABEL: Record<Tone, string> = { ok: "Normal", warn: "Elevated", bad: "High" }
@@ -76,8 +76,6 @@ function NetworkLive({ color }: { color: string }) {
   )
 }
 
-const GAUGE: Record<Tone, string> = { ok: "var(--success)", warn: "var(--warning)", bad: "var(--danger)" }
-
 function HostCell({ cell }: { cell: Cell }) {
   const hasPct = cell.pct !== undefined
   const tone: Tone = hasPct ? toneFor(cell.pct!) : "ok"
@@ -108,14 +106,16 @@ function HostCell({ cell }: { cell: Cell }) {
           </span>
         </div>
         {hasPct && !cell.live && (
-          <div role="meter" aria-label={`${cell.label} usage`} aria-valuenow={Math.round(cell.pct!)} aria-valuemin={0} aria-valuemax={100} className="shrink-0">
-            <AnimatedCircularProgressBar
-              value={Math.min(100, Math.max(0, cell.pct!))}
-              gaugePrimaryColor={GAUGE[tone]}
-              gaugeSecondaryColor="var(--muted)"
-              className="size-16 text-sm font-semibold tabular-nums"
-            />
-          </div>
+          // The ring alone: the card already names the metric and its Normal/Elevated/High tag.
+          <QuotaRing
+            value={Math.min(100, Math.max(0, cell.pct!))}
+            max={100}
+            warnAt={0.6}
+            overAt={0.8}
+            label={`${cell.label} usage`}
+            format={v => `${Math.round(v)}%`}
+            className="shrink-0 [&>div:first-child]:size-20 [&>div:last-child]:hidden"
+          />
         )}
       </div>
 

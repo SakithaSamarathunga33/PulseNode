@@ -14,17 +14,13 @@ import {
   ImageCards, ImageTable, fmtMb, parseMb, shortDigest, sortValue, type Sort, type SortKey,
 } from "@/components/images/ImageParts"
 import { ImageCharts } from "@/components/images/ImageCharts"
+import { Banner } from "@/components/pn/Banner"
+import { Field } from "@/components/pn/Field"
+import { Modal } from "@/components/interior/modal"
+import { SkeletonSwap } from "@/components/interior/skeleton-swap"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Card } from "@/components/ui/card"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Skeleton } from "@/components/ui/skeleton"
 import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-} from "@/components/ui/dialog"
-import {
-  AlertCircle, Check, Download, HardDrive, Layers, Loader2, PackageSearch, RefreshCw, ShieldAlert, Trash2,
+  Check, Download, HardDrive, Layers, Loader2, PackageSearch, RefreshCw, ShieldAlert, Trash2,
 } from "lucide-react"
 
 const PULL_EXAMPLES = ["nginx:latest", "postgres:16-alpine", "redis:7-alpine"]
@@ -44,6 +40,7 @@ export default function ImagesPage() {
   const [pullError, setPullError] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  const pullRef = useRef<HTMLInputElement>(null)
   const later = useTimeouts()
 
   const fetchImages = useCallback(() => {
@@ -159,19 +156,15 @@ export default function ImagesPage() {
       />
       <PageBody>
         {loadError && (
-          <Alert variant="destructive">
-            <AlertCircle />
-            <AlertTitle>Could not load images</AlertTitle>
-            <AlertDescription className="flex flex-wrap items-center gap-3">
-              The Docker API did not respond. The list may be out of date.
-              <Button size="sm" variant="outline" onClick={fetchImages}><RefreshCw className="size-3.5" />Retry</Button>
-            </AlertDescription>
-          </Alert>
+          <Banner
+            tone="danger" title="Could not load images"
+            action={<Button size="sm" variant="outline" onClick={fetchImages}><RefreshCw className="size-3.5" />Retry</Button>}
+          >
+            The Docker API did not respond. The list may be out of date.
+          </Banner>
         )}
 
-        {!loaded ? (
-          <Skeleton className="h-[112px] rounded-xl" />
-        ) : (
+        <SkeletonSwap ready={loaded} className="h-auto! overflow-visible!" lines={2} lineHeight={56} barHeight={40}>
           <SummaryStrip
             items={[
               { label: "Total", icon: Layers, value: images.length, unit: "images", meta: `${unused.length} unused` },
@@ -180,9 +173,11 @@ export default function ImagesPage() {
               { label: "Average layers", icon: Layers, value: avgLayers.toFixed(1), unit: "per image", meta: `max ${maxLayers}` },
             ]}
           />
-        )}
+        </SkeletonSwap>
 
-        {!loaded ? <Skeleton className="h-[220px] rounded-xl" /> : images.length > 0 && <ImageCharts images={images} />}
+        <SkeletonSwap ready={loaded} className="h-auto! overflow-visible!" lines={4} lineHeight={56} barHeight={40}>
+          {loaded && images.length > 0 && <ImageCharts images={images} />}
+        </SkeletonSwap>
 
         <section aria-label="Image list" className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -203,11 +198,8 @@ export default function ImagesPage() {
             <span className="ml-auto text-xs text-muted-foreground">{rows.length} shown</span>
           </div>
 
-          {!loaded ? (
-            <div className="space-y-3 rounded-xl border bg-card p-4">
-              {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-9 w-full" />)}
-            </div>
-          ) : rows.length === 0 ? (
+          <SkeletonSwap ready={loaded} className="h-auto! overflow-visible!" lines={5} lineHeight={44} barHeight={28} label="Images">
+          {!loaded ? null : rows.length === 0 ? (
             <EmptyState
               icon={PackageSearch}
               title={images.length === 0 ? "No images yet" : "No images match the current filter"}
@@ -217,13 +209,12 @@ export default function ImagesPage() {
           ) : (
             <>
               <div className="md:hidden"><ImageCards rows={rows} copied={copied} onCopy={copyDigest} /></div>
-              <Card className="hidden gap-0 overflow-hidden py-0 md:block">
-                <div className="overflow-x-auto">
-                  <ImageTable rows={rows} copied={copied} onCopy={copyDigest} sort={sort} onSort={onSort} />
-                </div>
-              </Card>
+              <div className="hidden overflow-x-auto md:block">
+                <ImageTable rows={rows} copied={copied} onCopy={copyDigest} sort={sort} onSort={onSort} />
+              </div>
             </>
           )}
+          </SkeletonSwap>
         </section>
       </PageBody>
 
@@ -239,54 +230,55 @@ export default function ImagesPage() {
         onConfirm={handlePrune}
       />
 
-      <Dialog open={pullOpen} onOpenChange={o => { if (!pulling) setPullOpen(o) }}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><Download className="size-4" />Pull image</DialogTitle>
-            <DialogDescription>Enter a full image reference to pull onto this host.</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label htmlFor="pull-image">Image reference</Label>
-            <Input
-              id="pull-image"
-              autoFocus
-              value={pullImage}
-              disabled={pulling}
-              spellCheck={false}
-              onChange={e => setPullImage(e.target.value)}
-              onKeyDown={e => { if (e.key === "Enter") handlePull() }}
-              placeholder="e.g. node:20-alpine or ghcr.io/org/app:tag"
-              className="font-mono"
-            />
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">Examples:</span>
-              {PULL_EXAMPLES.map(ex => (
-                <button
-                  key={ex} type="button" disabled={pulling} onClick={() => setPullImage(ex)}
-                  className="rounded-md border bg-muted px-1.5 py-0.5 font-mono text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                >
-                  {ex}
-                </button>
-              ))}
-            </div>
+      <Modal
+        open={pullOpen}
+        onClose={() => { if (!pulling) setPullOpen(false) }}
+        closeOnEscape={!pulling}
+        closeOnBackdrop={!pulling}
+        initialFocusRef={pullRef}
+        title={<span className="flex items-center gap-2"><Download className="size-4" />Pull image</span>}
+        description="Enter a full image reference to pull onto this host."
+        footer={
+          <>
+            <Button variant="outline" disabled={pulling} onClick={() => setPullOpen(false)}>Cancel</Button>
+            <Button onClick={handlePull} disabled={pulling || !pullImage.trim()}>
+              {pulling && <Loader2 className="size-4 animate-spin" />}
+              {pulling ? "Pulling…" : "Pull"}
+            </Button>
+          </>
+        }
+      >
+        {/* A form so Enter in the field pulls, like the old onKeyDown handler. */}
+        <form className="space-y-3" onSubmit={e => { e.preventDefault(); handlePull() }}>
+          <Field
+            label="Image reference"
+            name="image"
+            autoComplete="off"
+            inputRef={pullRef}
+            value={pullImage}
+            disabled={pulling}
+            onChange={setPullImage}
+            hint="e.g. node:20-alpine or ghcr.io/org/app:tag"
+            error={pullError}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted-foreground">Examples:</span>
+            {PULL_EXAMPLES.map(ex => (
+              <button
+                key={ex} type="button" disabled={pulling} onClick={() => setPullImage(ex)}
+                className="rounded-md border bg-muted px-2 py-0.5 font-mono text-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              >
+                {ex}
+              </button>
+            ))}
           </div>
           {pulling && (
             <p className="flex items-center gap-2 text-xs break-all text-muted-foreground" role="status">
               <Loader2 className="size-3.5 shrink-0 animate-spin" />Pulling {pullImage.trim()} — large images can take a minute.
             </p>
           )}
-          {pullError && (
-            <Alert variant="destructive"><AlertDescription>{pullError}</AlertDescription></Alert>
-          )}
-          <DialogFooter>
-            <Button variant="outline" disabled={pulling} onClick={() => setPullOpen(false)}>Cancel</Button>
-            <Button onClick={handlePull} disabled={pulling || !pullImage.trim()}>
-              {pulling && <Loader2 className="size-4 animate-spin" />}
-              {pulling ? "Pulling…" : "Pull"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        </form>
+      </Modal>
     </>
   )
 }

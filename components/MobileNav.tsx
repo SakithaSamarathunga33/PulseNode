@@ -4,13 +4,13 @@ import { useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Menu } from "lucide-react"
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
+import { Drawer } from "@/components/interior/drawer"
 import { NAV_GROUPS, SETTINGS_ITEM, routeInfo } from "@/lib/nav"
 import { cn } from "@/lib/utils"
 
 const PRIMARY = ["/containers", "/runtime", "/projects", "/databases"]
 
-/** Phone navigation: four primary destinations plus "More" (everything else) in a bottom sheet. */
+/** Phone navigation: four primary destinations plus "More" (everything else) in an interior drawer. */
 export function MobileNav() {
   const pathname = usePathname()
   const [more, setMore] = useState(false)
@@ -37,30 +37,27 @@ export function MobileNav() {
             </Link>
           )
         })}
-        <button type="button" onClick={() => setMore(true)} className={cn(tab, moreActive || more ? "text-foreground" : "text-muted-foreground")} aria-haspopup="dialog" aria-expanded={more} aria-controls="mobile-more-sheet">
+        <button type="button" onClick={() => setMore(true)} className={cn(tab, moreActive || more ? "text-foreground" : "text-muted-foreground")} aria-haspopup="dialog" aria-expanded={more}>
           <span className={cn("absolute top-0 left-[30%] right-[30%] h-0.5 rounded-b bg-primary", moreActive ? "opacity-100" : "opacity-0")} />
           <Menu className="size-5" />
           More
         </button>
       </nav>
 
-      <Sheet open={more} onOpenChange={setMore}>
-        <SheetContent id="mobile-more-sheet" side="bottom" className="max-h-[80svh] gap-0 rounded-t-2xl">
-          <SheetHeader><SheetTitle>More</SheetTitle></SheetHeader>
-          <div className="grid grid-cols-3 gap-2 overflow-y-auto p-4 pt-0 pb-6">
-            {rest.map(item => (
-              <Link
-                key={item.href} href={item.href} onClick={() => setMore(false)}
-                aria-current={current === item.href ? "page" : undefined}
-                className="flex min-h-[72px] flex-col items-start gap-2 rounded-xl border bg-card p-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <item.icon className="size-[18px] text-muted-foreground" />
-                {item.label}
-              </Link>
-            ))}
-          </div>
-        </SheetContent>
-      </Sheet>
+      <Drawer open={more} onOpenChange={setMore} title="More" side="right" width={320}>
+        <div className="grid grid-cols-2 gap-2 pb-[env(safe-area-inset-bottom)]">
+          {rest.map(item => (
+            <Link
+              key={item.href} href={item.href} onClick={() => setMore(false)}
+              aria-current={current === item.href ? "page" : undefined}
+              className="flex min-h-[72px] flex-col items-start gap-2 rounded-xl border bg-card p-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <item.icon className="size-[18px] text-muted-foreground" />
+              {item.label}
+            </Link>
+          ))}
+        </div>
+      </Drawer>
     </>
   )
 }

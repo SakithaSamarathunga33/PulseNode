@@ -3,9 +3,8 @@
 import { Cloud, HardDrive, Loader2, Pencil, Plus, Trash2, Zap } from "lucide-react"
 import { EmptyState } from "@/components/pn/EmptyState"
 import { Button } from "@/components/ui/button"
-import { Card } from "@/components/ui/card"
-import { Switch } from "@/components/ui/switch"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { SortableTable, type SortableColumn } from "@/components/interior/sortable-table"
+import { SpringSwitch } from "@/components/interior/spring-switch"
 import type { Destination } from "./shared"
 import { Truncate } from "@/components/pn/Truncate"
 
@@ -47,6 +46,28 @@ function Actions({ d, testing, onEdit, onDelete, onTest }: { d: Destination; tes
 }
 
 export function DestinationsTab({ destinations, testingId, onNew, onEdit, onDelete, onTest, onToggle }: Props) {
+  const columns: SortableColumn<Destination>[] = [
+    { id: "name", header: "Name", value: d => d.name, cell: d => <Truncate text={d.name} className="text-sm" /> },
+    { id: "type", header: "Type", width: "96px", value: d => d.type, cell: d => <TypeLabel d={d} /> },
+    { id: "where", header: "Location", width: "minmax(0,1.4fr)", value: where, cell: d => <Truncate mono text={where(d)} className="text-xs" /> },
+    {
+      id: "creds", header: "Credentials", sortable: false,
+      cell: d => (
+        <span className="text-sm">
+          {d.type === "s3" ? (d.secretSet ? <span className="font-mono text-xs">{d.accessKeyHint || "saved"} · secret saved</span> : <span className="text-warning">not set</span>) : "—"}
+        </span>
+      ),
+    },
+    {
+      id: "enabled", header: "Enabled", width: "96px", value: d => (d.enabled ? 1 : 0),
+      cell: d => <div className="py-1"><SpringSwitch checked={d.enabled} onCheckedChange={v => onToggle(d, v)} label={`Enable destination ${d.name}`} /></div>,
+    },
+    {
+      id: "actions", header: "Actions", width: "160px", align: "end", sortable: false,
+      cell: d => <div className="py-1"><Actions d={d} testing={testingId === d.id} onEdit={onEdit} onDelete={onDelete} onTest={onTest} /></div>,
+    },
+  ]
+
   if (destinations.length === 0) {
     return (
       <EmptyState
@@ -58,36 +79,16 @@ export function DestinationsTab({ destinations, testingId, onNew, onEdit, onDele
   }
   return (
     <>
-      <Card className="hidden gap-0 overflow-hidden py-0 md:block">
-        <div className="overflow-x-auto">
-          <Table className="min-w-[720px]">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Location</TableHead>
-                <TableHead>Credentials</TableHead>
-                <TableHead>Enabled</TableHead>
-                <TableHead><span className="sr-only">Actions</span></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {destinations.map(d => (
-                <TableRow key={d.id} className="h-[52px]">
-                  <TableCell className="max-w-[14rem] text-sm font-medium"><Truncate text={d.name} /></TableCell>
-                  <TableCell><TypeLabel d={d} /></TableCell>
-                  <TableCell className="max-w-[280px] text-xs text-muted-foreground"><Truncate mono text={where(d)} /></TableCell>
-                  <TableCell className="text-sm text-muted-foreground">
-                    {d.type === "s3" ? (d.secretSet ? <span className="font-mono text-xs">{d.accessKeyHint || "saved"} · secret saved</span> : <span className="text-warning">not set</span>) : "—"}
-                  </TableCell>
-                  <TableCell><Switch checked={d.enabled} onCheckedChange={v => onToggle(d, v)} aria-label={`Enable destination ${d.name}`} /></TableCell>
-                  <TableCell><Actions d={d} testing={testingId === d.id} onEdit={onEdit} onDelete={onDelete} onTest={onTest} /></TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </Card>
+      <div className="hidden overflow-x-auto md:block">
+        <SortableTable
+          label="Backup destinations"
+          rows={destinations}
+          columns={columns}
+          getRowId={d => d.id}
+          rowHeight={52}
+          className="min-w-[720px]"
+        />
+      </div>
 
       <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-card md:hidden">
         {destinations.map(d => (
@@ -97,7 +98,7 @@ export function DestinationsTab({ destinations, testingId, onNew, onEdit, onDele
                   <Truncate text={d.name} className="text-sm font-medium" />
                   <Truncate mono text={where(d)} className="text-xs text-muted-foreground" />
                 </div>
-                <Switch checked={d.enabled} onCheckedChange={v => onToggle(d, v)} aria-label={`Enable destination ${d.name}`} />
+                <SpringSwitch checked={d.enabled} onCheckedChange={v => onToggle(d, v)} label={`Enable destination ${d.name}`} />
               </div>
               <div className="flex items-center gap-2 px-4"><TypeLabel d={d} />
                 {d.type === "s3" && !d.secretSet && <span className="text-xs text-warning">credentials not set</span>}
